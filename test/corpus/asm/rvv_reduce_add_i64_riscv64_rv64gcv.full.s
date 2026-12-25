@@ -21,6 +21,7 @@ _Z18rvv_reduce_add_i64PKll:             # @_Z18rvv_reduce_add_i64PKll
 	vsetvli	a3, a3, e64, m4, ta, ma
 	add	a4, a4, a0
 	vle64.v	v12, (a4)
+	vsetvli	zero, zero, e64, m4, tu, ma
 	vadd.vv	v8, v8, v12
 	add	a2, a2, a3
 	blt	a2, a1, .LBB0_2
@@ -37,6 +38,6 @@ _Z18rvv_reduce_add_i64PKll:             # @_Z18rvv_reduce_add_i64PKll
 .Lfunc_end0:
 	.size	_Z18rvv_reduce_add_i64PKll, .Lfunc_end0-_Z18rvv_reduce_add_i64PKll
                                         # -- End function
-	.ident	"Debian clang version 23.1.3 (1)"
+	.ident	"Debian clang version 23.1.8 (1)"
 	.section	".note.GNU-stack","",@progbits
 	.addrsig

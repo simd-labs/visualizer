@@ -7,6 +7,7 @@
   vsetvli	a3, a3, e64, m4, ta, ma
   add	a4, a4, a0
   vle64.v	v12, (a4)
+  vsetvli	zero, zero, e64, m4, tu, ma
   vadd.vv	v8, v8, v12
   add	a2, a2, a3
   blt	a2, a1, .LBB0_2

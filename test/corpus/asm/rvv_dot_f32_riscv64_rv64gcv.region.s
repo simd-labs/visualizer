@@ -9,7 +9,8 @@
   vle32.v	v10, (a6)
   add	a5, a5, a1
   vle32.v	v12, (a5)
-  vfmacc.vv	v8, v12, v10
+  vsetvli	zero, zero, e32, m2, tu, ma
+  vfmacc.vv	v8, v10, v12
   add	a3, a3, a4
   blt	a3, a2, .LBB0_2
 .LBB0_3:

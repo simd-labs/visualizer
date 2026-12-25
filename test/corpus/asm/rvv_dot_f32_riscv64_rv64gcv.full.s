@@ -23,7 +23,8 @@ _Z11rvv_dot_f32PKfS0_l:                 # @_Z11rvv_dot_f32PKfS0_l
 	vle32.v	v10, (a6)
 	add	a5, a5, a1
 	vle32.v	v12, (a5)
-	vfmacc.vv	v8, v12, v10
+	vsetvli	zero, zero, e32, m2, tu, ma
+	vfmacc.vv	v8, v10, v12
 	add	a3, a3, a4
 	blt	a3, a2, .LBB0_2
 .LBB0_3:
@@ -39,6 +40,6 @@ _Z11rvv_dot_f32PKfS0_l:                 # @_Z11rvv_dot_f32PKfS0_l
 .Lfunc_end0:
 	.size	_Z11rvv_dot_f32PKfS0_l, .Lfunc_end0-_Z11rvv_dot_f32PKfS0_l
                                         # -- End function
-	.ident	"Debian clang version 23.1.3 (1)"
+	.ident	"Debian clang version 23.1.8 (1)"
 	.section	".note.GNU-stack","",@progbits
 	.addrsig
