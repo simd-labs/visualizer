@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { lookup } from '../src/unit-names.js';
+import { run } from '../wasm/run.mjs';
 
 const names = JSON.parse(readFileSync(new URL('../src/unit-names.json', import.meta.url), 'utf8'));
 const dir = new URL('fixtures/', import.meta.url);
@@ -26,6 +27,24 @@ for (const family of names.meta.families.filter((f) => f !== 'generic')) {
     }
   });
 }
+
+// The role of a port is what the model runs there, whatever number the vendor gives the port.
+function checkRoles(cpu, nameOf) {
+  for (const [asm, role] of [['movq (%rsi), %rax', 'Load'], ['movq %rax, (%rsi)', 'Store'], ['addq %rax, %rbx', 'arithmetic logic unit']]) {
+    const { TargetInfo, CodeRegions: [region] } = JSON.parse(run(asm, ['-mtriple=x86_64-unknown-linux-gnu', `-mcpu=${cpu}`, '-iterations=100', '-json']).stdout);
+    const used = new Set(region.ResourcePressureView.ResourcePressureInfo.filter((e) => e.InstructionIndex === 0).map((e) => TargetInfo.Resources[e.ResourceIndex]));
+    assert.ok(used.size > 1, `${cpu}: ${asm} uses more than one port`);
+    const named = TargetInfo.Resources.filter((r) => nameOf(cpu, r).role.includes(role));
+    assert.deepEqual(named, TargetInfo.Resources.filter((r) => used.has(r)), `${cpu}: the ports with the role ${role}`);
+  }
+}
+for (const cpu of ['skylake', 'icelake-server', 'alderlake', 'sapphirerapids']) {
+  test(`${cpu}: the role of each port is what the model runs there`, () => checkRoles(cpu, lookup));
+}
+test('the role check fails when two ports change places (planted defect)', () => {
+  const swapped = (cpu, r) => lookup(cpu, r.endsWith('10') ? r.replace('10', '11') : r.replace('11', '10'));
+  assert.throws(() => checkRoles('alderlake', swapped), /the ports with the role/);
+});
 
 test('the fixtures cover the four families the page tests run', () => {
   const cpus = new Set(fixtures.map(([, j]) => j.TargetInfo.CPUName));
