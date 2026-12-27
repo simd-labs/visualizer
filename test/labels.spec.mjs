@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { EXAMPLES } from '../src/examples.js';
-import { sourceLines } from '../src/source-lines.js';
 import { run } from '../wasm/run.mjs';
 
 // Line numbers in the editor and labels as iteration:mnemonic:line. Expected
@@ -19,6 +18,7 @@ async function exampleJson(iters) {
     '-timeline',
     '-json',
     '-issue-events',
+    '-loop-bounds',
   ]);
   expect(r.exit).toBe(0);
   return JSON.parse(r.stdout);
@@ -74,9 +74,7 @@ test('a znver4 run labels tokens, rows and the flow list as iteration:mnemonic:l
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#flow svg')).toHaveCount(1);
 
-  const instructions = (await exampleJson(3)).CodeRegions[0].Instructions;
-  const lines = sourceLines(EXAMPLES.x86_64, instructions);
-  expect(lines, 'the example maps to source lines').not.toBeNull();
+  const { Instructions: instructions, LoopBoundsView: { Lines: lines } } = (await exampleJson(3)).CodeRegions[0];
   const labelOf = (iter, instr) => `${iter}:${mne(instructions[instr])}:${lines[instr]}`;
 
   // instruction 0 of iteration 0: movups on the example's line 4, in flight at cycle 0

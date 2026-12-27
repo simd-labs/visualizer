@@ -191,7 +191,7 @@ export function renderInstructions(a, model, ann = null) {
     const full = own.some((u) => a.limits.some((l) => l.uses?.includes(u)));
     const wait = (kind) => el('td', { textContent: a.waits[k] ? num(a.waits[k][kind]) : 'unknown' });
     t.append(el('tr', { className: limit.has(k) ? 'is-limit' : '' },
-      el('td', { textContent: model.lines?.[k] ?? k + 1 }),
+      el('td', { textContent: (model.lines ? model.lines[k] : k + 1) ?? '' }),
       el('td', { className: 'asm', textContent: text.split('\t').join(' ') }),
       el('td', { className: 'why' }, ...(link ? [`${plural(link.cycles, 'cycle')}, ${link.register} `, ...(chainLimit ? [tag()] : [])] : [a.complete ? '' : 'unknown'])),
       el('td', { textContent: a.info[k]?.NumMicroOpcodes ?? 'unknown' }),

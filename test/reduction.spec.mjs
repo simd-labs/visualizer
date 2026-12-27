@@ -2,14 +2,12 @@
 // file picker and run on znver4 at 100 iterations: no error text, the flow
 // diagram shows tokens, and every timeline row label is
 // iteration:mnemonic:line with the line of the source file. Expected labels
-// come from the source text and a real llvm-mca run, mapped node-side with
-// src/source-lines.js.
+// come from the source text and a real llvm-mca run.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { run } from '../wasm/run.mjs';
-import { sourceLines } from '../src/source-lines.js';
 
-const ARGS = ['-mtriple=x86_64-unknown-linux-gnu', '-mcpu=znver4', '-iterations=100', '-timeline', '-json', '-issue-events'];
+const ARGS = ['-mtriple=x86_64-unknown-linux-gnu', '-mcpu=znver4', '-iterations=100', '-timeline', '-json', '-issue-events', '-loop-bounds'];
 const mnemonic = (s) => s.trim().split(/\s+/)[0].toLowerCase();
 
 for (const path of ['examples/reduction-1acc.s', 'examples/reduction-16acc.s']) {
@@ -17,9 +15,7 @@ for (const path of ['examples/reduction-1acc.s', 'examples/reduction-16acc.s']) 
     const source = readFileSync(path, 'utf8');
     const r = run(source, ARGS);
     expect(r.exit).toBe(0);
-    const instrs = JSON.parse(r.stdout).CodeRegions[0].Instructions;
-    const lines = sourceLines(source, instrs);
-    expect(lines, 'the source maps onto the region instructions').not.toBeNull();
+    const { Instructions: instrs, LoopBoundsView: { Lines: lines } } = JSON.parse(r.stdout).CodeRegions[0];
     const n = instrs.length;
     const vaddpsLines = instrs.map((_, k) => lines[k]).filter((_, k) => mnemonic(instrs[k]) === 'vaddps');
     expect(vaddpsLines.length).toBeGreaterThan(0);

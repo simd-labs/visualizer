@@ -400,6 +400,16 @@ const defects = {
   'simdref check: without a measured value the line says only that': ["ref?.kind !== 'measured'", '!ref', 'answer.js'],
 };
 
+// The names of the source are not the names that llvm-mca prints, so only the positions tell the lines.
+test('each instruction has the line of the source, and one from a macro has none', () => {
+  const lines = (asm, cpu = 'znver4') => mca(asm, cpu, [], 3).CodeRegions[0].LoopBoundsView.Lines;
+  assert.deepEqual(lines('# c\n.text\nloop:\n  vcvtsi2sdq %rax, %xmm0, %xmm0\n\n  sall %eax # c\n  cmovs %ebx, %ecx\n  jnb loop'), [4, 6, 7, 8]);
+  assert.deepEqual(lines('nop; sall %eax\nlock; incl (%rdi)'), [1, 1, 2, 2]);
+  assert.deepEqual(lines('nop\n# LLVM-MCA-BEGIN a\nsalq %rax\n# LLVM-MCA-END\nret'), [3]);
+  assert.deepEqual(lines('.macro M\nnop\n.endm\nM\ndecq %rcx\n.rept 2\nnop\n.endr\nnop'), [null, 5, null, null, 9]);
+  assert.deepEqual(lines('loop:\n  mov x3, x4\n  b.cs loop', 'neoverse-v2'), [2, 3]);
+});
+
 const src = new URL('../src/', import.meta.url);
 
 for (const [name, check] of Object.entries(checks)) {

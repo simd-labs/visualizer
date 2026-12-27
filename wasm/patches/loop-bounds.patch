@@ -12,10 +12,10 @@ index 9da2b04fb..916be622e 100644
  
 diff --git a/llvm/tools/llvm-mca/Views/LoopBoundsView.cpp b/llvm/tools/llvm-mca/Views/LoopBoundsView.cpp
 new file mode 100644
-index 000000000..7c7c86e41
+index 000000000..3a1b0519e
 --- /dev/null
 +++ b/llvm/tools/llvm-mca/Views/LoopBoundsView.cpp
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,151 @@
 +//===--------------------- LoopBoundsView.cpp -------------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -31,8 +31,9 @@ index 000000000..7c7c86e41
 +namespace mca {
 +
 +LoopBoundsView::LoopBoundsView(const MCSubtargetInfo &STI,
-+                               const MCRegisterInfo &MRI, unsigned SourceSize)
-+    : STI(STI), MRI(MRI), SourceSize(SourceSize) {
++                               const MCRegisterInfo &MRI, unsigned SourceSize,
++                               json::Array Lines)
++    : STI(STI), MRI(MRI), SourceSize(SourceSize), Lines(std::move(Lines)) {
 +  const MCSchedModel &SM = STI.getSchedModel();
 +  if (!SM.hasExtraProcessorInfo())
 +    return;
@@ -157,7 +158,8 @@ index 000000000..7c7c86e41
 +
 +json::Value LoopBoundsView::toJSON() const {
 +  const MCSchedModel &SM = STI.getSchedModel();
-+  return json::Object({{"Dependencies", json::Array(Dependencies)},
++  return json::Object({{"Lines", json::Array(Lines)},
++                       {"Dependencies", json::Array(Dependencies)},
 +                       {"ResourceUses", json::Array(ResourceUses)},
 +                       {"MispredictPenalty", SM.MispredictPenalty},
 +                       {"ReorderBufferSize", SM.MicroOpBufferSize}});
@@ -167,10 +169,10 @@ index 000000000..7c7c86e41
 +} // namespace llvm
 diff --git a/llvm/tools/llvm-mca/Views/LoopBoundsView.h b/llvm/tools/llvm-mca/Views/LoopBoundsView.h
 new file mode 100644
-index 000000000..093940dfe
+index 000000000..d5df6a9e9
 --- /dev/null
 +++ b/llvm/tools/llvm-mca/Views/LoopBoundsView.h
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,72 @@
 +//===--------------------- LoopBoundsView.h ---------------------*- C++ -*-===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -222,6 +224,7 @@ index 000000000..093940dfe
 +
 +  unsigned NextSourceIndex = 0;
 +
++  const json::Array Lines;
 +  json::Array Dependencies;
 +  json::Array ResourceUses;
 +
@@ -230,7 +233,7 @@ index 000000000..093940dfe
 +
 +public:
 +  LoopBoundsView(const MCSubtargetInfo &STI, const MCRegisterInfo &MRI,
-+                 unsigned SourceSize);
++                 unsigned SourceSize, json::Array Lines);
 +
 +  void onEvent(const HWInstructionEvent &Event) override;
 +  void printView(raw_ostream &OS) const override {}
@@ -243,7 +246,7 @@ index 000000000..093940dfe
 +
 +#endif
 diff --git a/llvm/tools/llvm-mca/llvm-mca.cpp b/llvm/tools/llvm-mca/llvm-mca.cpp
-index d26f435a3..68e6cc584 100644
+index d26f435a3..047b7c2da 100644
 --- a/llvm/tools/llvm-mca/llvm-mca.cpp
 +++ b/llvm/tools/llvm-mca/llvm-mca.cpp
 @@ -32,6 +32,7 @@
@@ -267,13 +270,24 @@ index d26f435a3..68e6cc584 100644
  static cl::opt<bool>
      AssumeNoAlias("noalias",
                    cl::desc("If set, assume that loads and stores do not alias"),
-@@ -842,6 +849,10 @@ int main(int argc, char **argv) {
+@@ -842,6 +849,21 @@ int main(int argc, char **argv) {
            TimelineMaxCycles));
      }
  
-+    if (PrintLoopBounds)
-+      Printer.addView(
-+          std::make_unique<mca::LoopBoundsView>(*STI, *MRI, Insts.size()));
++    if (PrintLoopBounds) {
++      json::Array Lines;
++      for (const MCInst &MCI : Insts) {
++        // The body of a macro is in a buffer of its own, not on a line of the
++        // file.
++        const SMLoc Loc = MCI.getLoc();
++        if (SrcMgr.FindBufferContainingLoc(Loc) == SrcMgr.getMainFileID())
++          Lines.push_back(SrcMgr.FindLineNumber(Loc));
++        else
++          Lines.push_back(nullptr);
++      }
++      Printer.addView(std::make_unique<mca::LoopBoundsView>(
++          *STI, *MRI, Insts.size(), std::move(Lines)));
++    }
 +
      // Fetch custom Views that are to be placed after all other Views.
      // Refer to the comment paired with the CB->getStartViews(*IP, Insts); line

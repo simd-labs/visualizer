@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { lookup } from '../src/unit-names.js';
 import { EXAMPLES } from '../src/examples.js';
-import { sourceLines } from '../src/source-lines.js';
 
 // Layout constants from src/render.js; the position checks below depend on them.
 const CELL = 14;
@@ -17,6 +16,8 @@ const fixture = (name) => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 
 const label = (s) => s.replace(/[\u0000-\u001f]/g, (c) => c.charCodeAt(0));
 const rowName = (asm, i) => (i === asm.length ? 'total/iter' : asm[i]);
 const nd = (x) => x.toFixed(2);
+// the editor line of each instruction
+const LINES = { 'loop.s': [4, 5, 6, 7], 'loop_a64.s': [4, 5, 6, 7, 8] };
 // a unit's vendor-style name, and the "name (llvm-mca name)" form of tooltips and tables
 const unitName = (j, k) => lookup(j.TargetInfo.CPUName, j.TargetInfo.Resources[k]).name;
 const unitRef = (j, k) => `${unitName(j, k)} (${label(j.TargetInfo.Resources[k])})`;
@@ -427,8 +428,7 @@ async function expectModelMatchesFixture(page, jsonName, asmFile = null) {
   const j = fixture(jsonName.replace(/\.json$/, ''));
   const rows = expectedRows(j);
   const asm = j.CodeRegions[0].Instructions;
-  const lineMap = asmFile ? sourceLines(readFileSync(`test/fixtures/${asmFile}`, 'utf8'), asm) : null;
-  expect(lineMap !== null || !asmFile, `${asmFile} does not map to its JSON`).toBe(true);
+  const lineMap = asmFile && LINES[asmFile];
   expect(await page.locator('#timeline svg text.row').allTextContents())
     .toEqual(rows.map((r) => instLabel(asm, r.iter, r.instr, lineMap)));
   const rects = await page.locator('#timeline svg > rect').evaluateAll((els) =>
@@ -907,7 +907,7 @@ test('the flow text list matches the tokens of the current cycle', async ({ page
   expect(lines.length).toBe(tokens.length);
   expect(lines.length).toBe(12); // every in-flight instruction at cycle 2
   // loop.s maps to lines 4..7 (vmovups, vfmadd231ps, addq, jne at iterations=3)
-  const loopLines = sourceLines(readFixture('loop.s'), fixture('znver4').CodeRegions[0].Instructions);
+  const loopLines = LINES['loop.s'];
   const mnes = ['vmovups', 'vfmadd231ps', 'addq', 'jne'];
   for (const t of tokens) {
     const [block, instr, iter] = t.split(':');

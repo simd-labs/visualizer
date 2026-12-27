@@ -122,8 +122,8 @@ It applies every `wasm/patches/*.patch` to the pinned checkout before
 configuring (skips patches already in the tree, fails when one no longer
 applies). `wasm/patches/issue-view.patch` adds llvm-mca's JSON-only
 `-issue-events` flag. `wasm/patches/loop-bounds.patch` adds `-loop-bounds`: the
-dependencies, the unit sets of each use, the mispredict penalty and the reorder
-buffer size.
+source line of each instruction, the dependencies, the unit sets of each use, the
+mispredict penalty and the reorder buffer size.
 Source and build trees default to `~/.cache/visualizer-wasm`; set `WORK` to
 put them elsewhere, and `NATIVE_TOOL_DIR` if llvm-tblgen is not in
 `/usr/lib/llvm-23/bin`. `wasm/test.mjs` diffs the module's JSON against the

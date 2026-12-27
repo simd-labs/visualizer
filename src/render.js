@@ -1,4 +1,4 @@
-import { buildModel, tokenPositionsAt, instanceLabel, attachSourceLines, notIssuedAt, unitBusy } from './model.js';
+import { buildModel, tokenPositionsAt, instanceLabel, notIssuedAt, unitBusy } from './model.js';
 import { initMca, runMca } from './mca.js';
 import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
@@ -117,7 +117,8 @@ function requestAsm() {
 function modelOf(json, source) {
   const model = buildModel(json);
   model.units = model.resources.map((r) => lookup(json.TargetInfo.CPUName, r));
-  attachSourceLines(model, source);
+  // null for an instruction that llvm-mca cannot place, such as one from a macro
+  model.lines = source === undefined ? null : json.CodeRegions[0].LoopBoundsView.Lines;
   return model;
 }
 

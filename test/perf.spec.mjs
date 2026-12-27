@@ -230,6 +230,15 @@ const tasks = {
     expect((await row(page, '.instructions', '3'))[2]).toBe('4 cycles, XMM0 limit');
   },
 
+  async 'the lines of code from gcc, which has other names than llvm-mca'(page) {
+    await run(page, 'loop:\n  salq $2, %rax\n  cmovs %rbx, %rax\n  decq %rcx\n  jnz loop', 'skylake');
+    expect(await page.locator('#asm-gutter .is-limit').allTextContents()).toEqual(['2', '3']);
+    expect((await cells(page, '.instructions')).slice(1).map((r) => r[0])).toEqual(['2', '3', '4', '5']);
+    // the first instruction comes from a macro
+    await run(page, '.macro M\nsalq $2, %rax\n.endm\nloop:\n  M\n  decq %rcx\n  jnz loop', 'skylake');
+    expect((await cells(page, '.instructions')).slice(1).map((r) => r[0])).toEqual(['', '6', '7']);
+  },
+
   async 'the free capacity: no value below 0, and each name one time'(page) {
     // 5 uses on 4 ports: the mean load of port 5 is 1.3 of 1.25 cycles in this window
     await run(page, 'loop:\n  xorl %eax, %eax\n  popcntq (%rsi), %rax\n  addq %rax, %rdx\n  addq $8, %rsi\n  decq %rcx\n  jne loop', 'skylake');
@@ -330,6 +339,7 @@ const defects = {
   'the dispatch row shows the width that a nop measured': ['analysis.js', 'skylake: 4, ', ''],
   'the chain row names the carry that dec keeps': ['answer.js', "const CARRY = ['adc', ", 'const CARRY = ['],
   'the cycles of a chain belong to the instruction that needs them': ['answer.js', 'leave.write - (enter.write - enter.latency)', 'leave.latency'],
+  'the lines of code from gcc, which has other names than llvm-mca': ['render.js', 'json.CodeRegions[0].LoopBoundsView.Lines', 'null'],
   'the free capacity: no value below 0, and each name one time': ['answer.js', '!shown.has(model.units[u].name)', '!seen.has(u)'],
   'the copies that fit use the measured cycles of an instruction': ['answer.js', 'roomFor(a, k, measured)', 'roomFor(a, k)'],
   'the elements belong to one text, a new text starts with 1': ['render.js', 'same?.elements ?? 1', 'current?.elements ?? 1'],
