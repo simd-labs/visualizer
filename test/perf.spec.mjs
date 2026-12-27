@@ -223,6 +223,13 @@ const tasks = {
     expect((await row(page, '.bounds', 'Dependency chain')).at(-1)).not.toContain('carry');
   },
 
+  async 'the cycles of a chain belong to the instruction that needs them'(page) {
+    // the multiply waits for the load and the add, the add reads xmm0 when its load is done
+    await run(page, 'loop:\n  addss (%rdi), %xmm0\n  mulss %xmm1, %xmm0\n  decq %rcx\n  jne loop', 'skylake');
+    expect((await row(page, '.bounds', 'Dependency chain')).at(-1)).toContain('mulss (line 3) 4 cycles');
+    expect((await row(page, '.instructions', '3'))[2]).toBe('4 cycles, XMM0 limit');
+  },
+
   async 'the free capacity: no value below 0, and each name one time'(page) {
     // 5 uses on 4 ports: the mean load of port 5 is 1.3 of 1.25 cycles in this window
     await run(page, 'loop:\n  xorl %eax, %eax\n  popcntq (%rsi), %rax\n  addq %rax, %rdx\n  addq $8, %rsi\n  decq %rcx\n  jne loop', 'skylake');
@@ -322,6 +329,7 @@ const defects = {
   'a CPU without renaming has no physical registers that can be used up': ['answer.js', "stall === 'RAT' && a.reorderBuffer === 0", 'false'],
   'the dispatch row shows the width that a nop measured': ['analysis.js', 'skylake: 4, ', ''],
   'the chain row names the carry that dec keeps': ['answer.js', "const CARRY = ['adc', ", 'const CARRY = ['],
+  'the cycles of a chain belong to the instruction that needs them': ['answer.js', 'leave.write - (enter.write - enter.latency)', 'leave.latency'],
   'the free capacity: no value below 0, and each name one time': ['answer.js', '!shown.has(model.units[u].name)', '!seen.has(u)'],
   'the copies that fit use the measured cycles of an instruction': ['answer.js', 'roomFor(a, k, measured)', 'roomFor(a, k)'],
   'the elements belong to one text, a new text starts with 1': ['render.js', 'same?.elements ?? 1', 'current?.elements ?? 1'],

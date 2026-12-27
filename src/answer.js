@@ -34,6 +34,12 @@ const CARRY = ['adc', 'sbb', 'rcl', 'rcr'];
 const brokenCarry = (a, model) => a.edges.find((e) => e.register === 'EFLAGS'
   && ['inc', 'dec'].includes(model.instructions[e.from].slice(0, 3)) && CARRY.includes(model.instructions[e.to].slice(0, 3)));
 
+// The cycles of each instruction of a chain, in the order of the chain: the
+// latency of its write minus the cycles that it reads the register late. An edge
+// has the cycles from issue to issue. Both have the same sum.
+const stepCycles = (enter, leave) => leave.write - (enter.write - enter.latency);
+const stepsOf = (chain) => chain.map((e, i) => ({ ...e, cycles: stepCycles(chain.at(i - 1), e) }));
+
 function evidence(bound, a, model) {
   if (bound.kind === 'dispatch') {
     const text = `${plural(+a.uops.toFixed(2), 'micro-op')}, ${a.width} slots each cycle.`;
@@ -46,7 +52,7 @@ function evidence(bound, a, model) {
     const work = plural(+(bound.cycles * bound.units.length).toFixed(2), 'cycle');
     return bound.units.length === 1 ? `${units(model, bound.units)} has ${work} of work.` : `${units(model, bound.units)} share ${work} of work.`;
   }
-  const steps = bound.chain.map((e) => `${named(model, e.from)} ${plural(e.latency, 'cycle')}`);
+  const steps = stepsOf(bound.chain).map((e) => `${named(model, e.from)} ${plural(e.cycles, 'cycle')}`);
   const iterations = bound.chain.reduce((s, e) => s + e.distance, 0);
   const via = [...new Set(bound.chain.map((e) => e.register))].join(', ');
   const text = bound.cycles
@@ -174,7 +180,7 @@ export function renderFree(a, model) {
 export function renderInstructions(a, model, ann = null) {
   const measured = ann && a.complete ? portBound(measuredUses(ann, model)).sets : undefined;
   const chainLimit = a.limits.find((l) => l.chain);
-  const chain = new Map(((chainLimit ?? a.bounds.find((b) => b.kind === 'latency'))?.chain ?? []).map((e) => [e.from, e]));
+  const chain = new Map(stepsOf((chainLimit ?? a.bounds.find((b) => b.kind === 'latency'))?.chain ?? []).map((e) => [e.from, e]));
   const limit = limitRows(a);
   const t = table('instructions', ['Line', 'Instruction', 'Slowest chain', 'Micro-ops', 'Latency', 'Units', 'Waits for operands', 'Waits for a unit', 'Copies that still fit']);
   t.prepend(el('caption', { textContent: 'Waits are mean cycles between dispatch and issue, after the warm-up. Copies: how many more independent ones fit in each iteration at the same speed.' }));
@@ -187,7 +193,7 @@ export function renderInstructions(a, model, ann = null) {
     t.append(el('tr', { className: limit.has(k) ? 'is-limit' : '' },
       el('td', { textContent: model.lines?.[k] ?? k + 1 }),
       el('td', { className: 'asm', textContent: text.split('\t').join(' ') }),
-      el('td', { className: 'why' }, ...(link ? [`${plural(link.latency, 'cycle')}, ${link.register} `, ...(chainLimit ? [tag()] : [])] : [a.complete ? '' : 'unknown'])),
+      el('td', { className: 'why' }, ...(link ? [`${plural(link.cycles, 'cycle')}, ${link.register} `, ...(chainLimit ? [tag()] : [])] : [a.complete ? '' : 'unknown'])),
       el('td', { textContent: a.info[k]?.NumMicroOpcodes ?? 'unknown' }),
       el('td', { textContent: a.info[k]?.Latency ?? 'unknown' }),
       el('td', { className: 'why' }, a.complete ? own.map((u) => `${u.cycles === 1 ? '' : `${count(u.cycles)} cycles on `}${units(model, u.units, u.reserved ? 'and' : 'or')}`).join('; ') || 'none' : 'unknown', ...(full ? [' ', tag()] : [])),
@@ -262,11 +268,10 @@ export function modelCheck(ann, model) {
   const name = (k) => mnemonicOf(model.instructions[k]);
 
   // One step of a chain: an instruction, from the edge that enters it to the
-  // edge that leaves it. In the model it costs the latency of its write minus
-  // the cycles that it reads the register late.
+  // edge that leaves it.
   const step = (enter, leave) => {
     const k = leave.from;
-    const mca = leave.write - (enter.write - enter.latency);
+    const mca = stepCycles(enter, leave);
     const measured = measuredLatency(ann.rows[k], enter.register, leave.register);
     // of two equal chains take the one with an unknown step, because it can be slower
     return { k, mca, measured, distance: leave.distance, latency: measured ?? mca + 1e-6 };
