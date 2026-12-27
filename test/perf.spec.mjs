@@ -3,6 +3,7 @@
 // of the page with one planted defect, where it must fail.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { SIMDREF_ORIGIN } from '../src/simdref.js';
 
 test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1366, height: 768 } });
 
@@ -26,6 +27,26 @@ const shuffles = `loop:\n${[0, 1, 2, 3, 4].map((i) => `  vpermps %ymm15, %ymm14,
 const memorySum = 'loop:\n  movss (%rsi), %xmm0\n  addss %xmm15, %xmm0\n  movss %xmm0, (%rsi)\n  decq %rcx\n  jne loop';
 
 const zeroIdiom = 'loop:\n  vxorps %xmm0, %xmm0, %xmm0\n  vcvtsi2sd %rax, %xmm0, %xmm0\n  vmulsd %xmm0, %xmm0, %xmm1\n  vmovsd %xmm1, (%rdi,%rax,8)\n  incq %rax\n  cmpq %rdx, %rax\n  jne loop';
+
+// The modules of the simdref site with two measured rows, because the live site is not under test.
+const measured = (tpLoop, latencyPairs) => ({ measurements: [{ uarch: 'ADL-P', sourceKind: 'measured', tpLoop, latencyPairs }] });
+const rows = { 'x86:vfmadd231ps': measured('0.50', ['ymm0', 'ymm1'].map((start) => ({ start, target: 'ymm0', value: '4' }))), 'x86:vdivps': measured('5.00', []) };
+const simdrefSite = {
+  'data.js': `export const schemaCheck = () => null;
+    export const fetchJson = async (name) => (name === 'cores.json' ? { 'ADL-P': { aliases: ['alderlake'] } } : {});
+    export const loadEncodingsShard = async () => [];
+    export const chunkPrefix = (name) => name;
+    export const loadChunk = async () => (${JSON.stringify(rows)});`,
+  'lines.js': "export const splitAsmLines = (text) => text.split('\\n');",
+  'identity.js': `onmessage = ({ data: { type, seq, text } }) => postMessage(type === 'init' ? { type: 'ready' } : {
+    type: 'result', seq, results: text.split('\\n').flatMap((line, i) => (line.startsWith('vfmadd231ps') || line.startsWith('vdivps') ? { n: i + 1, status: 'row', key: 'x86:' + line.split('\\t')[0] } : [])) });`,
+};
+
+async function openSimdref(page) {
+  for (const [name, body] of Object.entries(simdrefSite)) {
+    await page.route(`${SIMDREF_ORIGIN}/${name}`, (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body }));
+  }
+}
 
 const ran = (page) => page.waitForFunction(() => document.querySelector('#run').textContent === 'Run' && !document.querySelector('#out').hidden);
 async function run(page, asm, cpu = 'znver4') {
@@ -163,10 +184,89 @@ const tasks = {
   async 'no bound explains the loop: the page says so and shows the candidates'(page) {
     await run(page, withBranch);
     expect(await text(page, '#headline')).toContain('1.33 cycles per iteration in the model');
-    expect(await text(page, '#headline')).toContain('Limit: not determined. The highest bound (execution units) explains 1.20 of 1.33 cycles.');
+    expect(await text(page, '#headline')).toContain('Limit: mostly execution units. The highest bound (execution units) is 1.20 cycles, the loop takes 1.33.');
     expect(await text(page, '#evidence')).toContain('Candidates');
     await expect(page.locator('.is-limit, .tag')).toHaveCount(0);
     await expect(page.locator('#chain-key')).toBeHidden();
+  },
+
+  async 'one bound explains 90% of the cycles: mostly, and the row limit is the reason for a short run'(page) {
+    // the divider has 5 + 6 cycles of work
+    await run(page, 'loop:\n  vmovups (%rsi), %ymm0\n  vdivps %ymm1, %ymm0, %ymm2\n  vsqrtps %ymm2, %ymm3\n  vaddps %ymm3, %ymm4, %ymm4\n  vmulps %ymm3, %ymm5, %ymm6\n  vmovups %ymm6, (%rdi)\n  addq $32, %rsi\n  addq $32, %rdi\n  cmpq %rsi, %rdx\n  jne loop', 'skylake');
+    expect(await text(page, '#headline')).toContain('Limit: mostly execution units. The highest bound (execution units) is 11.00 cycles, the loop takes 11.34.');
+    // 242 instructions: 40 shuffles and 40 multiplies of 2 cycles on two units
+    const body = Array.from({ length: 40 }, (_, i) => `  vmovups ${32 * i}(%rsi), %ymm${i % 6}\n  vshufps $${i}, %ymm${i % 6}, %ymm7, %ymm8\n  vpaddd %ymm8, %ymm${(i + 1) % 6}, %ymm9\n  vpmulld %ymm9, %ymm10, %ymm11\n  vpslld $3, %ymm11, %ymm12\n  vpor %ymm12, %ymm13, %ymm13`).join('\n');
+    await run(page, `loop:\n${body}\n  decq %rcx\n  jne loop`, 'skylake');
+    expect(await text(page, '#headline')).toContain('Limit: mostly execution units.');
+    expect(await text(page, '#headline')).toContain('iterations are too few for the steady state, and a longer run has more than 40000 rows.');
+  },
+
+  async 'a CPU without renaming has no physical registers that can be used up'(page) {
+    await run(page, '.L1:\n  ldr q0, [x0], #16\n  ldr q1, [x1], #16\n  fmla v2.4s, v0.4s, v1.4s\n  subs x2, x2, #1\n  b.ne .L1', 'cortex-a55');
+    expect(await text(page, '.candidates')).toContain('Dispatch stopped most often because an instruction waited for a result (');
+  },
+
+  async 'the dispatch row shows the width that a nop measured'(page) {
+    const nops = `loop:\n${'  nop\n'.repeat(22)}  decq %rcx\n  jne loop`;
+    await run(page, nops, 'skylake');
+    expect(await cells(page, '.bounds')).toContainEqual(['Dispatch limit', '4.00', '', '24 micro-ops, 6 slots each cycle. The CPU has 4 (measured with nop): this bound can be too low, and the free capacity too high.']);
+    // both have 6
+    await run(page, nops, 'alderlake');
+    expect((await row(page, '.bounds', 'Dispatch')).at(-1)).toBe('1 micro-op, 6 slots each cycle.');
+  },
+
+  async 'the chain row names the carry that dec keeps'(page) {
+    const adds = (count) => `loop:\n${Array.from({ length: 8 }, (_, i) => `  adcq $0, %r${8 + i}\n`).join('')}  ${count}\n  jne loop`;
+    await run(page, adds('decq %rcx'), 'skylake');
+    expect((await row(page, '.bounds', 'Dependency chain')).at(-1)).toContain('decq (line 10) keeps the carry flag on the CPU, but not in the model: the carry chain to adcq (line 2) can be longer than this bound.');
+    await run(page, adds('subq $1, %rcx'), 'skylake');
+    expect((await row(page, '.bounds', 'Dependency chain')).at(-1)).not.toContain('carry');
+  },
+
+  async 'the free capacity: no value below 0, and each name one time'(page) {
+    // 5 uses on 4 ports: the mean load of port 5 is 1.3 of 1.25 cycles in this window
+    await run(page, 'loop:\n  xorl %eax, %eax\n  popcntq (%rsi), %rax\n  addq %rax, %rdx\n  addq $8, %rsi\n  decq %rcx\n  jne loop', 'skylake');
+    expect((await cells(page, '.free')).filter((r) => r[1]?.startsWith('-'))).toEqual([]);
+    await run(page, 'loop:\n  vdivps %zmm1, %zmm2, %zmm3\n  decq %rcx\n  jne loop', 'skylake-avx512');
+    const free = await cells(page, '.free');
+    expect(free.map((r) => r[0])).toContain('Divider');
+    expect(free.at(-1)[0]).toBe('Not used: Port 2, Port 3, Port 4 and Port 7');
+  },
+
+  async 'the copies that fit use the measured cycles of an instruction'(page) {
+    await openSimdref(page);
+    await run(page, `loop:\n${'  vmulss %xmm1, %xmm0, %xmm0\n'.repeat(3)}  vdivps %ymm9, %ymm8, %ymm12\n  decq %rcx\n  jne loop`, 'alderlake');
+    // 12 cycles: the model has 1 cycle for each vdivps, uops.info measured 5
+    await expect(page.locator('#model-check')).not.toHaveText('Checking the instruction values against simdref.');
+    expect((await row(page, '.instructions', '5')).at(-1)).toBe('1 with measured values, 11 in the model');
+  },
+
+  async 'the elements belong to one text, a new text starts with 1'(page) {
+    await run(page, oneAccumulator);
+    await page.locator('#keep').click();
+    await run(page, fourAccumulators);
+    await page.getByLabel('Elements per iteration of B').fill('4');
+    await run(page, oneAccumulator);
+    expect(await text(page, '#compare .verdict')).toContain('A and B take the same number of cycles for each iteration.');
+  },
+
+  async 'the comparison shows the code and the memory order of A and B'(page) {
+    await run(page, memorySum, 'skylake');
+    await page.locator('#keep').click();
+    await page.getByLabel('Loads wait for each earlier store').check();
+    await ran(page);
+    expect(await row(page, '.compare', 'Code')).toEqual(['Code', 'movss (%rsi), %xmm0', 'movss (%rsi), %xmm0']);
+    expect(await row(page, '.compare', 'Loads wait')).toEqual(['Loads wait for each earlier store', 'no', 'yes']);
+  },
+
+  async 'inner branches: a lead that they cannot use up, and the last branch closes the loop'(page) {
+    await run(page, `${withBranch}\n  ret`, 'alderlake');
+    expect(await text(page, '#scope-body')).not.toContain('This loop has 2 inner branches.');
+    await run(page, withBranch, 'alderlake');
+    await page.locator('#keep').click();
+    // 4 dependent divisions: the lead is more than the 14 cycles of a mispredicted branch
+    await run(page, `loop:\n${'  vdivss %xmm1, %xmm0, %xmm0\n'.repeat(4)}  decq %rcx\n  jne loop`, 'alderlake');
+    expect(await text(page, '#compare-body')).toContain('A keeps its lead of 43.00 cycles, even when each inner branch mispredicts.');
   },
 
   async 'a chain through memory needs the option, and the page offers it'(page) {
@@ -187,33 +287,23 @@ const tasks = {
     expect(head).toContain('8.00 cycles per iteration in the model');
     expect(head).toContain('Limit: dependency chain in the model only. This limit is not real: the hardware breaks the chain at vxorps (line 2), because the result is the same for each value of XMM0. The next bound is 1.50 cycles (dispatch). The cycles and the free capacity on this page are too high.');
     expect((await cells(page, '.bounds'))[0]).toEqual(['Dependency chain in the model only limit', '8.00', '', 'vxorps (line 2) 1 cycle, then vcvtsi2sd (line 3) 7 cycles, then the next iteration. Through XMM0.']);
-    // the model of Skylake knows the idiom
+    // uops.info has no Raptor Lake
     await page.locator('#keep').click();
+    await run(page, zeroIdiom, 'raptorlake');
+    expect(await text(page, '#headline')).toContain('This limit is very likely not real: the CPUs with a measured value break the chain at vxorps (line 2), because the result is the same for each value of XMM0.');
+    expect(await text(page, '#compare .verdict')).toContain('The hardware very likely does not have the limit of B.');
+    // the model of Skylake knows the idiom
     await run(page, zeroIdiom, 'skylake');
     expect(await text(page, '#headline')).not.toContain('not real');
     expect(await text(page, '#compare .verdict')).toContain('The hardware does not have the limit of A.');
   },
 
-  async 'the check against simdref names a wrong latency of the model'(page) {
+  async 'the check against simdref names a wrong latency in the chain'(page) {
+    await openSimdref(page);
     await run(page, oneAccumulator, 'alderlake');
-    const check = (latency, pair, kind = 'measured', cycles = 6) => page.evaluate(async ([latency, pair, kind, cycles]) => {
-      const { modelCheck } = await import('/src/answer.js');
-      const asm = ['vdivpd %ymm2, %ymm1, %ymm3', 'vfmadd231ps %ymm2, %ymm1, %ymm0', 'jne loop'];
-      const rows = asm.map((instruction, k) => ({
-        instruction,
-        mca: { latency: [15, 6, 1][k], rthroughput: [1, 0.5, 0.5][k] },
-        ref: { latency: '-', rthroughput: ['8.00', '0.50', '7.12'][k], kind, latencyPairs: k === 1 ? [{ start: 'ymm1', target: 'ymm0', value: '9' }, { start: 'ymm0', target: 'ymm0', value: pair }] : [] },
-        diff: { latency: [null, latency, null][k], rthroughput: [-7, 0, -6.62][k] },
-      }));
-      const analysis = { cycles, bounds: [{ kind: 'latency', chain: [{ from: 1, to: 1, latency: 6, distance: 1 }] }] };
-      return modelCheck({ rows }, { instructions: asm, lines: [2, 3, 4], analysis });
-    }, [latency, pair, kind, cycles]);
-    expect(await check(0, '4')).toBe('Check these values of the model first, simdref has other measured values: vdivpd cycles per instruction 1, measured 8.00 (line 2); vfmadd231ps latency in the chain 6, measured 4 (line 3).');
-    expect(await check(0, '6')).not.toContain('chain');
-    // a loop of 9 cycles: a chain of 4 or 6 cannot change it, a chain of 9 can
-    expect(await check(0, '4', 'measured', 9)).not.toContain('chain');
-    expect(await check(0, '9', 'measured', 9)).toContain('latency in the chain 6, measured 9 (line 3)');
-    expect(await check(0, '4', 'modeled')).toBe('simdref has a measured value for 0 of 3 instructions, and none is more than 1 cycle away from the model.');
+    const check = page.locator('#model-check');
+    await expect(check).not.toHaveText('Checking the instruction values against simdref.', { timeout: 60000 });
+    expect(await check.innerText()).toBe('Check these values of the model first, simdref has other measured values: vfmadd231ps latency in the chain 6, measured 4 (line 4). With the measured values the loop needs at least 4.00 cycles.');
   },
 };
 
@@ -221,16 +311,25 @@ const tasks = {
 const defects = {
   'T1 what limits the loop, by how much, and why': ['answer.js', 'a.cycles / next.cycles', 'next.cycles / a.cycles'],
   'T2 the chain: in the editor, in the table and in the timeline': ['render.js', 'e.distance * n + e.to', 'e.to'],
-  'T3 the unused capacity, and the work that is free': ['answer.js', '`${count(of - used)} of', '`${count(used)} of'],
+  'T3 the unused capacity, and the work that is free': ['answer.js', 'count(Math.max(0, of - used))', 'count(used)'],
   'T4 1 or 4 accumulators: which is faster for each element, and why': ['answer.js', '(v) => v.analysis.cycles / v.elements', '(v) => v.analysis.cycles'],
   'T5 a branch or no branch: the rate of mispredicted branches that decides': ['answer.js', '(100 * lead) / penalty', '(100 * penalty) / lead'],
   'T6 the same loop on two CPUs': ['render.js', 'kept = current;', 'kept = current; Object.defineProperty(kept, "cpu", { get: () => cpu.value });'],
   'T7 what the model leaves out, and the command that measures it': ['answer.js', 'writeText(text)', "writeText('')"],
   'T8 where each instruction waits: for operands or for a unit': ['answer.js', "wait('operands'),\n      wait('unit'),", "wait('unit'),\n      wait('operands'),"],
   'no bound explains the loop: the page says so and shows the candidates': ['render.js', 'a.complete && !a.limits.length ?', 'false ?'],
+  'one bound explains 90% of the cycles: mostly, and the row limit is the reason for a short run': ['answer.js', 'a.mostly ? `mostly ${nameOf(a.mostly)}` :', ''],
+  'a CPU without renaming has no physical registers that can be used up': ['answer.js', "stall === 'RAT' && a.reorderBuffer === 0", 'false'],
+  'the dispatch row shows the width that a nop measured': ['analysis.js', 'skylake: 4, ', ''],
+  'the chain row names the carry that dec keeps': ['answer.js', "const CARRY = ['adc', ", 'const CARRY = ['],
+  'the free capacity: no value below 0, and each name one time': ['answer.js', '!shown.has(model.units[u].name)', '!seen.has(u)'],
+  'the copies that fit use the measured cycles of an instruction': ['answer.js', 'roomFor(a, k, measured)', 'roomFor(a, k)'],
+  'the elements belong to one text, a new text starts with 1': ['render.js', 'same?.elements ?? 1', 'current?.elements ?? 1'],
+  'the comparison shows the code and the memory order of A and B': ['answer.js', 'if (A.analysis.alias !== B.analysis.alias)', 'if (false)'],
+  'inner branches: a lead that they cannot use up, and the last branch closes the loop': ['answer.js', 'if (lead >= inner * penalty)', 'if (false)'],
   'a chain through memory needs the option, and the page offers it': ['render.js', "alias.checked ? ['-noalias=false']", "alias.checked ? ['-noalias=true']"],
-  'a chain that an idiom breaks is no limit of the hardware': ['answer.js', "} else if (a.limits[0].kind === 'idiom') {", '} else if (false) {'],
-  'the check against simdref names a wrong latency of the model': ['answer.js', 'p.start === p.target', 'p.start !== p.target'],
+  'a chain that an idiom breaks is no limit of the hardware': ['answer.js', 'if (inModelOnly(a)) {', 'if (false) {'],
+  'the check against simdref names a wrong latency in the chain': ['render.js', 'check.textContent = modelCheck(ann, model);', "check.textContent = '';"],
 };
 
 for (const [name, task] of Object.entries(tasks)) {
@@ -295,6 +394,11 @@ test('a JSON file of a stock llvm-mca has no limit, and the page says unknown', 
   expect((await row(page, '.free', 'Execution units'))[0]).toBe('Execution units: unknown');
   await expect(page.locator('.is-limit')).toHaveCount(0);
   await expect(page.locator('#alias-field')).toBeHidden();
+  // 10 iterations in the timeline, then 3
+  await expect(page.locator('#headline')).toContainText('cycles per iteration in the model, the warm-up can be a part of it');
+  await page.locator('#file').setInputFiles('test/fixtures/skylake.json');
+  await expect(page.locator('#headline')).toContainText('cycles per iteration in the model, with the warm-up');
+  await expect(page.locator('#scope-body')).toContainText('cycles:u (with the warm-up) and');
 });
 
 for (const theme of ['light', 'dark']) {

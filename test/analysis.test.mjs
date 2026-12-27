@@ -1,11 +1,13 @@
-// The metrics of src/analysis.js on loops whose values are known by hand.
-// Each check runs twice: on the module, where it must pass, and on a copy of
-// the module with one planted defect, where it must fail.
+// The metrics of src/analysis.js, and the check against simdref in src/answer.js,
+// on loops whose values are known by hand. Each check runs twice: on the module,
+// where it must pass, and on a copy with one planted defect, where it must fail.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { run } from '../wasm/run.mjs';
 import * as analysis from '../src/analysis.js';
+import * as answer from '../src/answer.js';
+import { buildAnnotations } from '../src/simdref.js';
 
 const X = 'x86_64-unknown-linux-gnu';
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a}, expected ${b}`);
@@ -30,6 +32,21 @@ const oneAccumulator = loop('vfmadd231ps (%rsi), %ymm15, %ymm0');
 const fourAccumulators = loop(repeat(4, (i) => `vfmadd231ps ${32 * i}(%rsi), %ymm15, %ymm${i}`));
 const memorySum = loop('movss (%rsi), %xmm0\naddss %xmm15, %xmm0\nmovss %xmm0, (%rsi)');
 const convert = (zero) => loop(`${zero}\nvcvtsi2sdq %rcx, %xmm0, %xmm0\nvmulsd %xmm0, %xmm0, %xmm1\nvmovsd %xmm1, (%rdi,%rcx,8)`);
+
+// The line of the check against simdref. `rows`: for a mnemonic, with or without its
+// form, the cycles per instruction and the latencies as 'start>target=value'.
+function checkLine(m, asm, cpu, rows, { kind = 'measured', args, iterations } = {}) {
+  const json = mca(asm, cpu, args, iterations);
+  const { Instructions: instructions } = json.CodeRegions[0];
+  const model = { instructions, lines: instructions.map((_, i) => i + 1), analysis: analysis.analyze(json) };
+  const records = Object.fromEntries(Object.entries(rows).map(([mnemonic, [tpLoop, ...pairs]]) => [mnemonic, { measurements: [{
+    uarch: 'core', sourceKind: kind, tpLoop, latencyPairs: pairs.map((p) => { const [start, target, ...value] = p.replace('>', '=').split('='); return { start, target, value: value.join('=') }; }),
+  }] }]));
+  return m.modelCheck(buildAnnotations(model, json, instructions.map((t) => Object.keys(rows).find((key) => key.split(' ')[0] === t.split('\t')[0]) ?? null), records, 'core'), model);
+}
+const same = (n) => `With the measured values of simdref this limit changes by less than 10% (${n} compared).`;
+const NOTHING = 'simdref has no measured value to compare with this limit.';
+const other = (values, cycles) => `Check these values of the model first, simdref has other measured values: ${values}. With the measured values the loop needs at least ${cycles} cycles.`;
 
 const checks = {
   'steady state: the warm-up does not count, and a period of 2 gives a half cycle'(m) {
@@ -137,6 +154,42 @@ const checks = {
     assert.deepEqual(a.limits.map((l) => l.kind), ['latency']);
     assert.deepEqual(a.limits[0].chain.map((e) => e.from).sort(), [0, 1, 2]);
   },
+  'a partial write merges with the last write of the full register'(m) {
+    // Zen 4 renames %al and %ax with %rax: the new part waits for the old rest
+    for (const [body, cycles] of [
+      ['movb %dl, %al\nimulq $3, %rax, %rax', 4], // merge 1 + imul 3
+      ['cmpq %rsi, %rdi\nsete %al\naddq %rax, %rax', 2], // merge 1 + add 1
+      ['movw (%rsi), %ax\nrorq $7, %rax\naddq $2, %rsi', 5], // load 5, and ror ends before the load does
+    ]) {
+      const a = m.analyze(mca(loop(body), 'znver4'));
+      near(a.cycles, cycles, body);
+      assert.deepEqual(a.limits.map((l) => l.kind), ['latency'], body);
+      near(a.limits[0].cycles, cycles, body);
+    }
+    // Skylake renames %al alone: imul 3
+    near(bound(m.analyze(mca(loop('movb %dl, %al\nimulq $3, %rax, %rax'), 'skylake')), 'latency').cycles, 3, 'no merge');
+  },
+  'without the limit: a second equal chain or unit set stays'(m) {
+    const next = (body) => {
+      const { kind, cycles, second } = m.nextBound(m.analyze(mca(loop(body), 'skylake')));
+      return [kind, +cycles.toFixed(6), second];
+    };
+    const chain = (i) => `mulsd %xmm8, %xmm${i}\naddsd %xmm9, %xmm${i}`;
+    assert.deepEqual(next(`${chain(0)}\n${chain(1)}`), ['latency', 8, true]); // 4 + 4, two times
+    // 6 shuffles on port 5 are the limit, 5 pdep on port 1 stay
+    assert.deepEqual(next(`${repeat(6, (i) => `vshufps $1, %xmm9, %xmm8, %xmm${i}`)}\n${repeat(5, () => 'pdepq %r9, %r8, %r10')}`), ['ports', 5, true]);
+    // one accumulator with 6 loads: without the chain the load ports need 3
+    assert.deepEqual(next(`vaddps %ymm8, %ymm0, %ymm0\n${repeat(6, (i) => `vmovups (%rsi), %ymm${i + 1}`)}`), ['ports', 3, false]);
+  },
+  'one bound explains 90% of the cycles: it is mostly the limit'(m) {
+    // the divider has 5 + 6 cycles of work, the loop takes 11.34
+    const a = m.analyze(mca(loop('vmovups (%rsi), %ymm0\nvdivps %ymm1, %ymm0, %ymm2\nvsqrtps %ymm2, %ymm3\nvaddps %ymm3, %ymm4, %ymm4\nvmulps %ymm3, %ymm5, %ymm6\nvmovups %ymm6, (%rdi)\naddq $32, %rsi\naddq $32, %rdi'), 'skylake'));
+    assert.ok(a.settled && a.cycles > 11.3 && a.cycles < 11.4, `cycles ${a.cycles}`);
+    assert.deepEqual([a.limits, a.mostly.kind, a.mostly.cycles], [[], 'ports', 11]);
+    // 8 of 15.13 cycles are not
+    const div = m.analyze(mca(loop('movq (%rsi), %rax\nxorl %edx, %edx\ndivq %r8\naddq %rax, %r9\naddq $8, %rsi'), 'skylake'));
+    assert.deepEqual([div.limits, div.mostly], [[], null]);
+  },
   'waits: the accumulator waits for its operand, the counter does not'(m) {
     const a = m.analyze(mca(oneAccumulator, 'skylake'));
     assert.ok(a.waits[0].operands > 10, `vfmadd231ps waits ${a.waits[0].operands}`);
@@ -206,9 +259,99 @@ const checks = {
     for (const no of ['xorl\t%eax, %ecx', 'andl\t%eax, %eax', 'xorl\t$1, %eax', 'nop', 'vpxord\t%zmm3, %zmm3, %zmm4 {%k1}', 'vpcmpeqd\t%zmm3, %zmm3, %k1', 'vpsubd\t(%rax), %ymm1, %ymm1']) assert.ok(!is(no), no);
     assert.ok(!is('pxor\t%xmm1, %xmm1', 'silvermont'));
   },
+  'simdref check: a wrong latency in the chain that limits the loop'(m) {
+    const fma = { vfmadd231ps: ['0.50', 'ymm0>ymm0=4', 'ymm1>ymm0=4', 'mem>ymm0=<=9'] };
+    assert.equal(checkLine(m, oneAccumulator, 'alderlake', fma),
+      other('vfmadd231ps latency in the chain 6, measured 4 (line 1)', '4.00'));
+  },
+  'simdref check: the register in the address of an lea or a load is an operand'(m) {
+    const hash = loop('movzbl (%rsi), %edx\nleaq 7(%rax,%rax,8), %rax\nxorq %rdx, %rax\nincq %rsi');
+    assert.equal(checkLine(m, hash, 'skylake', { leaq: ['1.00', 'agen>mm0=3'], xorq: ['0.25', 'mm0>mm0=1', 'mm1>mm0=1'] }), other('leaq latency in the chain 1, measured 3 (line 2)', '4.00'));
+    const chase = loop('movq (%rax), %rax');
+    assert.equal(checkLine(m, chase, 'znver4', { movq: ['0.33', 'mem>mm0=4'] }), other('movq latency in the chain 5, measured 4 (line 1)', '4.00'));
+    // an upper limit is no value
+    assert.equal(checkLine(m, chase, 'skylake', { movq: ['0.50', 'mem>mm0=<=2'] }), NOTHING);
+  },
+  'simdref check: the measured values can make another chain the slowest one'(m) {
+    // lea and dec have 1 cycle each in the model
+    assert.equal(checkLine(m, loop('leaq 7(%rax,%rax,8), %rax'), 'skylake', { leaq: ['1.00', 'agen>mm0=3'], decq: ['0.25', 'mm0>mm0=1'] }), other('leaq latency in the chain 1, measured 3 (line 1)', '3.00'));
+  },
+  'simdref check: a step without a measured value has a name'(m) {
+    const hash = loop('leaq 7(%rax,%rax,8), %rax\nxorq %rdx, %rax');
+    assert.equal(checkLine(m, hash, 'skylake', { xorq: ['0.25', 'mm0>mm0=1', 'mm1>mm0=1'] }), 'simdref has no measured latency for leaq (line 1) in this chain.');
+  },
+  'simdref check: a form with a mask has the mask as operand 1'(m) {
+    const asm = loop('vcmpltps (%rdi), %zmm0, %k1\nvaddps (%rdi), %zmm0, %zmm0{%k1}');
+    const rows = { 'vcmpltps (k, k, zmm, m512, i8)': ['1.00', 'mm1>mm0=3', 'zmm2>mm0=4'], 'vaddps (zmm, k, zmm, m512)': ['0.55', 'zmm0>zmm0=4', 'mm1>zmm0=5', 'zmm2>zmm0=4'] };
+    assert.equal(checkLine(m, asm, 'skylake-avx512', rows), other('vaddps latency in the chain 11, measured 5 (line 2); vcmpltps latency in the chain 11, measured 4 (line 1)', '9.00'));
+  },
+  'simdref check: the measured width counts for a dispatch limit'(m) {
+    // 22 nops and dec on 4 slots, the jump shares the slot of dec
+    const nops = loop(repeat(22, () => 'nop'));
+    assert.equal(checkLine(m, nops, 'skylake', {}), other('dispatch width 6, measured 4', '5.75'));
+    // the model of Alder Lake has no micro-op for a nop: 22 / 6
+    assert.equal(checkLine(m, nops, 'alderlake', { nop: ['0.17'] }), other(`nop cycles per instruction 0, measured 0.17 (${Array.from({ length: 22 }, (_, i) => `line ${i + 1}`).join(', ')})`, '3.67'));
+    const adds = repeat(10, (i) => `addq $1, %r${8 + (i % 8)}`);
+    assert.equal(checkLine(m, loop(`${adds}\n${repeat(6, () => 'vmovups (%rsi), %ymm0')}\n${repeat(6, (i) => `vpaddd %ymm8, %ymm9, %ymm${i}`)}`), 'alderlake', {}), 'The measured dispatch width of this CPU is the one of the model.');
+  },
+  'simdref check: a carry that inc or dec keeps can make a longer chain'(m) {
+    const adds = (n) => loop(repeat(n, (i) => `adcq $0, %r${8 + i}`));
+    const rows = { adcq: ['0.50', 'mm0>mm0=1', 'flags>mm0=1'] };
+    assert.equal(checkLine(m, adds(8), 'skylake', rows), '');
+    assert.equal(checkLine(m, adds(8).replace('decq', () => 'subq $1,'), 'skylake', rows), same('8 instructions'));
+  },
+  'simdref check: a call or a return has the cost of its target'(m) {
+    assert.equal(checkLine(m, loop('callq f\nretq'), 'skylake', { retq: ['9.73'], callq: ['9.73'] }).includes('9.73'), false);
+  },
+  'simdref check: the path from the load is not on the chain'(m) {
+    assert.equal(checkLine(m, oneAccumulator, 'znver4', { vfmadd231ps: ['0.50', 'ymm0>ymm0=4', 'ymm1>ymm0=4', 'mem>ymm0=13'] }), same('1 instruction'));
+  },
+  'simdref check: the measured value of a store is a round trip, not its latency'(m) {
+    const rows = { movss: ['1.00', 'xmm1>mem=11'], addss: ['0.50', 'xmm0>xmm0=3', 'xmm1>xmm0=3'] };
+    assert.equal(checkLine(m, memorySum, 'znver4', rows, { args: ['-noalias=false'] }), 'simdref has no measured latency for movss (line 1, line 3) in this chain.');
+    // the unit time of the store stays: Zen 4 needs 2 cycles for 64 bytes
+    const copy = loop('vmovups %zmm1, (%rdi)\nvmovups %zmm2, 64(%rdi)');
+    assert.equal(checkLine(m, copy, 'znver4', { vmovups: ['2.00', 'zmm1>mem=11'] }),
+      other('vmovups cycles per instruction 1, measured 2.00 (line 1, line 2)', '4.00'));
+  },
+  'simdref check: only the values that cause the change'(m) {
+    // the measured chain is the new limit, the measured port time is not
+    assert.equal(checkLine(m, loop('leaq 7(%rax,%rax,8), %rax\nincq %rdx'), 'skylake', { leaq: ['1.00', 'agen>mm0=3'] }), other('leaq latency in the chain 1, measured 3 (line 1)', '3.00'));
+    // the slow division is the cause, the faster square root on the same port is not
+    const asm = loop('vdivpd %ymm15, %ymm14, %ymm0\nvdivpd %ymm15, %ymm14, %ymm1\nvsqrtps %ymm15, %ymm2');
+    assert.equal(checkLine(m, asm, 'alderlake', { vdivpd: ['8.00'], vsqrtps: ['0.50'] }),
+      other('vdivpd cycles per instruction 1, measured 8.00 (line 1, line 2)', '16.50'));
+  },
+  'simdref check: the noise of a measured loop is no difference'(m) {
+    const asm = loop(repeat(5, (i) => `vpermps %ymm15, %ymm14, %ymm${i}`));
+    assert.equal(checkLine(m, asm, 'skylake', { vpermps: ['1.20'] }), same('5 instructions'));
+    assert.equal(checkLine(m, asm, 'skylake', { vpermps: ['1.30'] }), other('vpermps cycles per instruction 1, measured 1.30 (line 1, line 2, line 3, line 4, line 5)', '6.50'));
+  },
+  'simdref check: a change below 10% is not named'(m) {
+    const asm = loop(`vpermpd %ymm15, %ymm14, %ymm9\n${repeat(4, (i) => `vpermps %ymm15, %ymm14, %ymm${i}`)}`);
+    assert.equal(checkLine(m, asm, 'skylake', { vpermps: ['1.00'], vpermpd: ['1.40'] }), same('5 instructions'));
+  },
+  'simdref check: the time on the divider is not the time on the port'(m) {
+    // port 0: 2 + 8 = 10 cycles. The divider: 2 x 3 in the model, 2 x 4.8 measured
+    const asm = loop(`vdivss %xmm15, %xmm14, %xmm0\nvdivss %xmm15, %xmm14, %xmm1\n${repeat(8, () => 'vmovmskps %ymm15, %eax')}`);
+    assert.equal(checkLine(m, asm, 'skylake', { vdivss: ['4.80'], vmovmskps: ['1.00'] }), same('8 instructions'));
+  },
+  'simdref check: a loop of one cycle has no better value'(m) {
+    // the core removes the dec (latency 0), but the taken branch takes one cycle
+    assert.equal(checkLine(m, loop('vaddps %ymm15, %ymm14, %ymm0'), 'alderlake', { decq: ['0.17', 'mm0>mm0=0'] }, { iterations: 2000 }), same('1 instruction'));
+  },
+  'simdref check: the measured loop of a jump has the cost of its target'(m) {
+    const asm = loop(repeat(5, () => 'jo loop'));
+    assert.equal(checkLine(m, asm, 'skylake', { jo: ['7.12'], jne: ['7.12'] }), NOTHING);
+  },
+  'simdref check: without a measured value the line says only that'(m) {
+    const fma = { vfmadd231ps: ['0.50', 'ymm0>ymm0=4'] };
+    assert.equal(checkLine(m, oneAccumulator, 'alderlake', fma, { kind: 'modeled' }), NOTHING);
+    assert.equal(checkLine(m, oneAccumulator, 'alderlake', {}), NOTHING);
+  },
 };
 
-// one planted defect for each check: [text in src/analysis.js, wrong text]
+// one planted defect for each check: [text in the module, wrong text, the file when it is not analysis.js]
 const defects = {
   'steady state: the warm-up does not count, and a period of 2 gives a half cycle': ['Math.floor(retired.length / 2)', '1'],
   'steady state: an odd window of a loop with a period is exact': ['s === steps[i - p]', 'false'],
@@ -225,26 +368,47 @@ const defects = {
   'the divider: two vdivpd ymm on Zen 4 take 5 cycles each': ['reduce((s, u) => s + u.cycles, 0)', 'reduce((s) => s + 1, 0)'],
   'an instruction with more micro-ops than the width counts one time': ['s.TotaluOps / s.Iterations', 's.Instructions / s.Iterations'],
   'dispatch: 24 micro-ops on 6 slots take 4 cycles and leave none free': ['dispatchBound(info.map((e) => e.NumMicroOpcodes)', 'dispatchBound(info.map(() => 0)'],
-  'a chain through memory shows only when loads can alias stores': ['alias ? [', 'false ? ['],
+  'a chain through memory shows only when loads can alias stores': ['(alias ? memoryEdges(info) : [])', '[]'],
+  'a partial write merges with the last write of the full register': ['...view.Dependencies,', '...view.Dependencies.filter((e) => e.write === e.latency),'],
+  'without the limit: a second equal chain or unit set stays': ['a.edges.filter((e) => !inChain(e))', '[]'],
+  'one bound explains 90% of the cycles: it is mostly the limit': ['0.9 * cycles', '0.99 * cycles'],
   'waits: the accumulator waits for its operand, the counter does not': ['(ready - r.CycleDispatched)', '(r.CycleIssued - ready)'],
   'no bound explains the loop: the limit is not determined': ['b.cycles >= cycles * (1 - TOLERANCE)', 'b.cycles >= 0'],
   'room for more work: 5 more multiply-adds fit next to 3 on two units in 4 cycles': ['slots * limit - workOf(uses)', 'slots * limit'],
   'room for more work: the dispatch slots end it before the units do': ['if (fits(mid)) low = mid;', 'if (!fits(mid)) low = mid;'],
   'a run without a period needs a long window': ['iterations >= 400', 'true'],
-  'a short run is not settled and names a longer run': ['iterations >= needed', 'true'],
-  'an idiom breaks the chain: the limit is in the model only': ['edges.filter((e) => !idiom(e))', 'edges'],
+  'a short run is not settled and names a longer run': ['steady !== null && iterations >= needed', 'steady !== null'],
+  'an idiom breaks the chain: the limit is in the model only': ['all.filter((e) => !idiom(e))', 'all'],
   'no idiom: the chain is a real limit': ['a === b && ', ''],
   'idioms: a mask keeps the dependency, and an unknown CPU has none': ["!operands.includes('%k')", 'true'],
+  'simdref check: a wrong latency in the chain that limits the loop': ['measured ?? mca + 1e-6', 'mca', 'answer.js'],
+  'simdref check: the register in the address of an lea or a load is an operand': ["start === 'agen' || start === 'mem' ?", 'false ?', 'answer.js'],
+  'simdref check: the measured values can make another chain the slowest one': ['a.edges.flatMap((enter, from) => (', 'a.edges.flatMap((enter, from) => (!chain.chain.includes(enter) ? [] : ', 'answer.js'],
+  'simdref check: a step without a measured value has a name': ['return missing || ', 'return ', 'answer.js'],
+  'simdref check: a form with a mask has the mask as operand 1': ["form[1] === 'k'", 'false', 'answer.js'],
+  'simdref check: the measured width counts for a dispatch limit': ['slots / a.measuredWidth', 'slots / a.width', 'answer.js'],
+  'simdref check: a carry that inc or dec keeps can make a longer chain': [' || brokenCarry(a, model)) return', ') return', 'answer.js'],
+  'simdref check: a call or a return has the cost of its target': ["['j', 'call', 'ret']", "['j']", 'answer.js'],
+  'simdref check: the path from the load is not on the chain': ['address.includes(register)', 'true', 'answer.js'],
+  'simdref check: the measured value of a store is a round trip, not its latency': [" && p.target !== 'mem'", '', 'answer.js'],
+  'simdref check: only the values that cause the change': ['(!grows && top(ports.cycles, before)', '(top(ports.cycles, before)', 'answer.js'],
+  'simdref check: the noise of a measured loop is no difference': ['const NOISE = 1.25;', 'const NOISE = 1;', 'answer.js'],
+  'simdref check: a change below 10% is not named': ['const MATTERS = 1.1;', 'const MATTERS = 1.02;', 'answer.js'],
+  'simdref check: the time on the divider is not the time on the port': ['- mca.rthroughput) < 1e-6', '- mca.rthroughput) < 1e6', 'answer.js'],
+  'simdref check: a loop of one cycle has no better value': [', Math.min(before, 1))', ')', 'answer.js'],
+  'simdref check: the measured loop of a jump has the cost of its target': ["['j', 'call', 'ret']", "['call', 'ret']", 'answer.js'],
+  'simdref check: without a measured value the line says only that': ["ref?.kind !== 'measured'", '!ref', 'answer.js'],
 };
 
-const source = readFileSync(new URL('../src/analysis.js', import.meta.url), 'utf8');
+const src = new URL('../src/', import.meta.url);
 
 for (const [name, check] of Object.entries(checks)) {
-  test(name, () => check(analysis));
+  const [good, bad, file = 'analysis.js'] = defects[name];
+  test(name, () => check(file === 'answer.js' ? answer : analysis));
   test(`${name} (planted defect)`, async () => {
-    const [good, bad] = defects[name];
+    const source = readFileSync(new URL(file, src), 'utf8');
     assert.equal(source.split(good).length, 2, `the defect must match one place: ${good}`);
-    const broken = await import(`data:text/javascript,${encodeURIComponent(source.replace(good, () => bad))}`);
+    const broken = await import(`data:text/javascript,${encodeURIComponent(source.replace(good, () => bad).replaceAll("from './", `from '${src}`))}`);
     assert.throws(() => check(broken), 'the check passes on a broken module');
   });
 }

@@ -990,7 +990,7 @@
     "cascadelake",
     "cooperlake"
    ],
-   "match": "^SKL(FP)?Divider$",
+   "match": "^SK[LX](FP)?Divider$",
    "display": "Divider",
    "cluster": "other",
    "port": null,

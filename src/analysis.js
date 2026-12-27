@@ -55,7 +55,7 @@ export function dispatchBound(uops, width) {
 // The set of units with the most work per unit, where the work counts only
 // the uses that no unit outside the set can serve. By Hall's theorem this is
 // the smallest number of cycles that any assignment of the uses can reach.
-// `sets` lists each candidate with its uses, for roomFor.
+// `uses` are the uses of that set, and `sets` lists each candidate, for roomFor.
 const workOf = (uses) => uses.reduce((s, u) => s + u.cycles, 0);
 export function portBound(uses) {
   // the best set is a union of the unit sets that the uses name; sets that
@@ -98,10 +98,10 @@ export function portBound(uses) {
     }
   }
   for (const group of held.values()) sets.push({ units: group[0].units, slots: 1, uses: group });
-  let best = { cycles: 0, units: [] };
+  let best = { cycles: 0, units: [], uses: [] };
   for (const { units, slots, uses } of sets) {
     const cycles = workOf(uses) / slots;
-    if (cycles > best.cycles || (cycles === best.cycles && units.length < best.units.length)) best = { cycles, units };
+    if (cycles > best.cycles || (cycles === best.cycles && units.length < best.units.length)) best = { cycles, units, uses };
   }
   return { ...best, sets };
 }
@@ -159,7 +159,7 @@ export function memoryEdges(info) {
       const j = k + step;
       const to = mem[j % mem.length];
       if (from.mayStore || to.mayStore) {
-        edges.push({ from: from.i, to: to.i, distance: j < mem.length ? 0 : 1, latency: from.Latency, register: 'memory' });
+        edges.push({ from: from.i, to: to.i, distance: j < mem.length ? 0 : 1, write: from.Latency, latency: from.Latency, register: 'memory' });
       }
       if (to.mayStore) break; // later accesses wait for this store
     }
@@ -182,6 +182,18 @@ export function isIdiom(text, cpu) {
     && IDIOMS.has(mnemonic.startsWith('v') ? mnemonic.slice(1) : mnemonic) && !UNKNOWN_IDIOMS.has(cpu);
 }
 
+// The width that dispatch has on the CPU: nop instructions per cycle, from the
+// throughput that uops.info measured (simdref 0.0.21, 2026-12-27). null: a nop
+// does not measure it, because it needs a unit (core2, nehalem, westmere), two
+// share a slot (znver4), or the decoder is slower than dispatch (the others).
+const MEASURED_WIDTH = new Map(Object.entries({
+  bonnell: 2, sandybridge: 4, ivybridge: 4, haswell: 4, broadwell: 4,
+  skylake: 4, skx: 4, 'skylake-avx512': 4, skylake_avx512: 4, cascadelake: 4, cannonlake: 4,
+  'icelake-client': 5, icelake_client: 5, tigerlake: 5, rocketlake: 5, gracemont: 5,
+  alderlake: 6, meteorlake: 6, sapphirerapids: 6, emeraldrapids: 6, znver3: 6, arrowlake: 8, znver5: 8,
+  core2: null, nehalem: null, westmere: null, znver4: null, znver2: null, goldmont: null, 'goldmont-plus': null, tremont: null,
+}));
+
 export function analyze(json) {
   const alias = json.SimulationParameters?.['-noalias'] === false;
   const region = json.CodeRegions[0];
@@ -200,15 +212,16 @@ export function analyze(json) {
   const needed = view ? Math.ceil((2 * view.ReorderBufferSize) / Math.max(uops, 1)) + 32 : 0;
   const cycles = steady ? steady.cycles : s.TotalCycles / s.Iterations;
 
-  const count = uops / s.DispatchWidth;
-  const bounds = [{ kind: 'dispatch', cycles: info.length ? dispatchBound(info.map((e) => e.NumMicroOpcodes), s.DispatchWidth) : count, count }];
+  const cpu = json.TargetInfo.CPUName;
+  const bounds = [{ kind: 'dispatch', cycles: info.length ? dispatchBound(info.map((e) => e.NumMicroOpcodes), s.DispatchWidth) : uops / s.DispatchWidth }];
+  const all = view ? [...view.Dependencies, ...(alias ? memoryEdges(info) : [])] : [];
+  const idiom = (e) => isIdiom(region.Instructions[e.to], cpu);
+  const edges = all.filter((e) => !idiom(e));
   if (view) {
     bounds.push({ kind: 'ports', ...portBound(view.ResourceUses) });
-    const edges = alias ? [...view.Dependencies, ...memoryEdges(info)] : view.Dependencies;
-    const idiom = (e) => isIdiom(region.Instructions[e.to], json.TargetInfo.CPUName);
-    bounds.push({ kind: 'latency', ...latencyBound(n, edges.filter((e) => !idiom(e))) });
+    bounds.push({ kind: 'latency', ...latencyBound(n, edges) });
     // a chain through an idiom is in the model only: a bound of its own when it hides the others
-    const inModel = latencyBound(n, edges);
+    const inModel = latencyBound(n, all);
     if (inModel.cycles * (1 - TOLERANCE) > Math.max(...bounds.map((b) => b.cycles))) {
       bounds.push({ kind: 'idiom', ...inModel, broken: inModel.chain.find((e) => idiom(e)) });
     }
@@ -221,6 +234,9 @@ export function analyze(json) {
   const more = Math.max(needed, 4 * iterations);
   const retry = !settled && view && more * n <= 40000 ? more : 0;
   const limits = settled && view ? bounds.filter((b) => b.cycles > 0 && b.cycles >= cycles * (1 - TOLERANCE)) : [];
+  // no limit, but one bound explains 90% of the cycles or more; the row limit can stop the run that would settle it
+  const mostly = view && !limits.length && !retry && iterations >= needed
+    && bounds[0].cycles >= 0.9 * cycles && bounds[0].cycles <= cycles * (1 + TOLERANCE) ? bounds[0] : null;
 
   // mean load of each unit and mean waits of each instruction in the same window
   const from = steady ? steady.first : 0;
@@ -252,9 +268,13 @@ export function analyze(json) {
     iterations,
     uops,
     width: s.DispatchWidth,
-    freeSlots: s.DispatchWidth * cycles - uops,
+    measuredWidth: MEASURED_WIDTH.get(cpu) ?? null,
+    measuredCpu: MEASURED_WIDTH.has(cpu),
+    freeSlots: Math.max(0, s.DispatchWidth * cycles - uops),
     bounds,
     limits,
+    mostly,
+    edges,
     load,
     waits,
     stalls: region.DispatchStatistics ?? null,
@@ -274,20 +294,38 @@ export function limitRows(a) {
   const rows = new Set();
   for (const l of a.limits) {
     for (const e of l.chain ?? []) rows.add(e.from);
-    if (l.kind === 'ports') for (const u of a.uses) if (u.units.length && u.units.every((x) => l.units.includes(x))) rows.add(u.instruction);
+    for (const u of l.uses ?? []) rows.add(u.instruction);
   }
   return rows;
 }
 
+// What the loop still needs without its limits: the dispatch bound, the port
+// bound without the instructions that fill the units, and the latency bound
+// without the steps of the chain. A second equal chain or unit set stays.
+export function nextBound(a) {
+  const limit = (kind) => a.limits.find((l) => l.kind === kind);
+  const bound = (kind) => a.bounds.find((b) => b.kind === kind);
+  const rest = limit('dispatch') ? [] : [bound('dispatch')];
+  const full = limit('ports') && new Set(limit('ports').uses.map((u) => u.instruction));
+  const chain = limit('latency')?.chain;
+  rest.push(full ? { kind: 'ports', ...portBound(a.uses.filter((u) => !full.has(u.instruction))) } : bound('ports'));
+  // two reads of one register by one instruction are one step
+  const inChain = (e) => chain.some((c) => c.from === e.from && c.to === e.to && c.register === e.register);
+  rest.push(chain ? { kind: 'latency', ...latencyBound(a.waits.length, a.edges.filter((e) => !inChain(e))) } : bound('latency'));
+  const next = rest.reduce((x, y) => (y.cycles > x.cycles ? y : x));
+  return { ...next, second: Boolean(limit(next.kind)) };
+}
+
 // How many more independent copies of instruction k the steady state has room
 // for: the dispatch and the port bound with the copies must stay below it.
-// Infinity for an instruction that takes no slot and no unit.
-export function roomFor(a, k) {
+// Infinity for an instruction that takes no slot and no unit. `sets` can hold
+// measured cycles instead of the ones of the model.
+export function roomFor(a, k, sets = a.bounds.find((b) => b.kind === 'ports').sets) {
   const uops = a.info.map((e) => e.NumMicroOpcodes);
   const limit = a.cycles + 1e-9;
   // a copy has the unit sets of its original, so the candidates of the port bound stay the same
   let room = Infinity;
-  for (const { slots, uses } of a.bounds.find((b) => b.kind === 'ports').sets) {
+  for (const { slots, uses } of sets) {
     const own = workOf(uses.filter((u) => u.instruction === k));
     if (own) room = Math.min(room, Math.max(0, Math.floor((slots * limit - workOf(uses)) / own)));
   }

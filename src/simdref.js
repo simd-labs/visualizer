@@ -101,6 +101,7 @@ export function buildAnnotations(model, json, keys, records, coreKey) {
       uops: diffNum(mca && mca.uops, ref && ref.uops),
     };
     rows.push({
+      key,
       instruction: model.instructions[i],
       mca: {
         latency: mca ? mca.latency : null,

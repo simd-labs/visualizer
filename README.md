@@ -46,10 +46,11 @@ localStorage, and without one the page follows the system setting.
 - The last section lists what the model leaves out and gives a `perf stat` command.
 
 The instruction table counts the cycles that each line waits for its operands and
-for a free unit. All values come from the model. The page compares the model with
-the measured values of simdref and names each large difference. A chain through a zero idiom such as
-`vxorps %xmm0, %xmm0, %xmm0` can be in the model only: then the page says that the
-hardware does not have this limit.
+for a free unit. All values come from the model. The page puts the measured latencies,
+throughputs and dispatch width of simdref into the bounds and computes them again. It
+names a value only when the result changes by 10% or more. A chain through a zero idiom
+such as `vxorps %xmm0, %xmm0, %xmm0` can be in the model only: then the page says that
+the hardware does not have this limit.
 
 ### CPU flow
 

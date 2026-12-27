@@ -183,8 +183,9 @@ function renderAnswer(model, json) {
   document.getElementById('scope-body').replaceChildren(...renderScope(a, model, triple && { triple, cpu: cpuName }));
   document.getElementById('alias-field').hidden = !model.fromAsm || !a.info.some((e) => e.mayStore) || !a.info.some((e) => e.mayLoad);
   markLimit(model.fromAsm ? [...limitRows(a)].map((k) => model.lines?.[k]) : []);
-  const first = (model.fromAsm ? asm.value : model.instructions[0]).split('\n').find((l) => l.trim()).trim();
-  current = { name: first, cpu: cpuName, model, analysis: a, elements: current?.elements ?? 1 };
+  // the same instructions keep the count that the user set, new ones do not have it
+  const same = [current, kept].find((v) => v?.model.instructions.join() === model.instructions.join());
+  current = { name: model.instructions[0].split('\t').join(' '), cpu: cpuName, model, analysis: a, elements: same?.elements ?? 1 };
   refreshCompare();
 }
 
@@ -1454,6 +1455,7 @@ function renderSimdref(model, json) {
     fill(ann.cells);
     renderValidation(ann);
     check.textContent = modelCheck(ann, model);
+    document.getElementById('instructions').replaceChildren(renderInstructions(model.analysis, model, ann));
   })().catch(() => {
     if (gen !== simdrefGen) return;
     fill(new Array(model.instructions.length).fill('unknown'));
