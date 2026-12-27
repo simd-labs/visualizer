@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { run } from '../wasm/run.mjs';
 import * as analysis from '../src/analysis.js';
 import * as answer from '../src/answer.js';
+import * as model from '../src/model.js';
 import { buildAnnotations } from '../src/simdref.js';
 
 const X = 'x86_64-unknown-linux-gnu';
@@ -25,7 +26,8 @@ function mca(asm, cpu, args = [], iterations = 400) {
   return JSON.parse(outputs.get(key));
 }
 const loop = (body) => `loop:\n${body}\ndecq %rcx\njne loop\n`;
-const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n');
+const repeatRows = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const repeat = (n, f) => repeatRows(n, f).join('\n');
 const bound = (a, kind) => a.bounds.find((b) => b.kind === kind);
 
 const oneAccumulator = loop('vfmadd231ps (%rsi), %ymm15, %ymm0');
@@ -349,6 +351,21 @@ const checks = {
     assert.equal(checkLine(m, oneAccumulator, 'alderlake', fma, { kind: 'modeled' }), NOTHING);
     assert.equal(checkLine(m, oneAccumulator, 'alderlake', {}), NOTHING);
   },
+
+  'results: each wait for operands ends with the last result that it needs'(m) {
+    const { rows, results } = m.buildModel(mca(oneAccumulator, 'znver4', [], 10));
+    const ends = results.flatMap((list, cycle) => list.map((r) => ({ cycle, ...r })));
+    // row 3i is the multiply-add of iteration i, which needs the sum of the iteration before it
+    assert.deepEqual(ends.filter((r) => r.to % 3 === 0).map((r) => [r.to, r.from, r.registers.join(), r.cycle - rows[r.from].issued]), repeatRows(9, (i) => [3 * i + 3, 3 * i, 'YMM0', 4]));
+    for (const cpu of ['znver4', 'skylake', 'alderlake', 'btver2']) {
+      const { rows, results } = m.buildModel(mca(memorySum, cpu, [], 10));
+      const woken = new Set(results.flatMap((list) => list.map((r) => r.to)));
+      // the store (index 2 of 5) can also wait for an older load, which no register shows
+      const waited = [...rows.keys()].filter((i) => rows[i].ready > rows[i].dispatched + 1 && i % 5 !== 2);
+      assert.ok(waited.length > 10, cpu);
+      assert.deepEqual(waited.filter((i) => !woken.has(i)), [], cpu);
+    }
+  },
 };
 
 // one planted defect for each check: [text in the module, wrong text, the file when it is not analysis.js]
@@ -398,6 +415,7 @@ const defects = {
   'simdref check: a loop of one cycle has no better value': [', Math.min(before, 1))', ')', 'answer.js'],
   'simdref check: the measured loop of a jump has the cost of its target': ["['j', 'call', 'ret']", "['call', 'ret']", 'answer.js'],
   'simdref check: without a measured value the line says only that': ["ref?.kind !== 'measured'", '!ref', 'answer.js'],
+  'results: each wait for operands ends with the last result that it needs': ['- e.distance * n + e.from', '+ e.from', 'model.js'],
 };
 
 // The names of the source are not the names that llvm-mca prints, so only the positions tell the lines.
@@ -414,7 +432,7 @@ const src = new URL('../src/', import.meta.url);
 
 for (const [name, check] of Object.entries(checks)) {
   const [good, bad, file = 'analysis.js'] = defects[name];
-  test(name, () => check(file === 'answer.js' ? answer : analysis));
+  test(name, () => check({ 'answer.js': answer, 'model.js': model }[file] ?? analysis));
   test(`${name} (planted defect)`, async () => {
     const source = readFileSync(new URL(file, src), 'utf8');
     assert.equal(source.split(good).length, 2, `the defect must match one place: ${good}`);

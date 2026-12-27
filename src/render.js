@@ -207,23 +207,23 @@ document.getElementById('unpin').addEventListener('click', () => {
   refreshCompare();
 });
 
-// Panels that start closed. The browser keeps the list of the open ones.
-const OPEN_KEY = 'simd-labs-open';
+// The browser keeps the state of each fold that the user changed.
+const OPEN_KEY = 'simd-labs-folds';
 const flowToggle = document.getElementById('flow-toggle');
 const cycleBar = document.getElementById('cycle-bar');
 const flowPanel = document.getElementById('flow-panel');
-const open = new Set();
+const heatmapFold = document.getElementById('heatmap-fold');
+let foldState = {};
 try {
-  for (const id of JSON.parse(localStorage.getItem(OPEN_KEY)) ?? []) open.add(id);
+  foldState = JSON.parse(localStorage.getItem(OPEN_KEY)) ?? {};
 } catch {
-  /* storage blocked: each panel starts closed */
+  /* storage blocked: each panel starts as index.html says */
 }
+const isOpen = (id) => foldState[id] ?? true; // the CPU flow and its blocks
 function setOpen(id, on) {
-  if (open.has(id) === on) return;
-  if (on) open.add(id);
-  else open.delete(id);
+  foldState[id] = on;
   try {
-    localStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
+    localStorage.setItem(OPEN_KEY, JSON.stringify(foldState));
   } catch {
     /* storage blocked: the choice lasts for this page only */
   }
@@ -231,28 +231,29 @@ function setOpen(id, on) {
 // the flow and the heatmap need their laid-out width, so a closed one is not drawn
 function drawOpen() {
   if (!shownModel) return;
-  if (open.has('flow')) renderFlow(shownModel);
+  if (isOpen('flow')) renderFlow(shownModel);
   else closeFlow();
-  if (open.has('heatmap-fold')) renderHeatmap(shownModel, document.getElementById('heatmap'));
+  if (heatmapFold.open) renderHeatmap(shownModel, document.getElementById('heatmap'));
 }
 function showFlowPanel() {
-  const on = open.has('flow');
+  const on = isOpen('flow');
   flowToggle.setAttribute('aria-expanded', String(on));
-  cycleBar.hidden = !on;
+  cycleBar.classList.toggle('is-closed', !on);
   flowPanel.hidden = !on;
 }
 flowToggle.addEventListener('click', () => {
-  setOpen('flow', !open.has('flow'));
+  setOpen('flow', !isOpen('flow'));
   showFlowPanel();
   drawOpen();
-  if (open.has('flow')) cycleBar.scrollIntoView();
+  if (isOpen('flow')) cycleBar.scrollIntoView();
 });
-for (const id of ['busy-fold', 'validation-fold', 'heatmap-fold']) {
-  const d = document.getElementById(id);
-  d.open = open.has(id);
+for (const d of document.querySelectorAll('details[id$="-fold"]')) {
+  const start = d.open;
+  d.open = foldState[d.id] ?? start;
   d.addEventListener('toggle', () => {
-    setOpen(id, d.open);
-    if (id === 'heatmap-fold' && d.open) drawOpen();
+    if (d.open === (foldState[d.id] ?? start)) return;
+    setOpen(d.id, d.open);
+    if (d === heatmapFold && d.open && shownModel) renderHeatmap(shownModel, document.getElementById('heatmap'));
   });
 }
 showFlowPanel();
@@ -470,19 +471,15 @@ for (const stage of Object.keys(STAGES)) {
 new ResizeObserver(() => {
   const host = document.getElementById('flow');
   if (!currentFlowModel || !host.clientWidth || Math.max(FLOW.W, host.clientWidth - 1) === flowLayout.W) return;
-  drawFlowBlocks(currentFlowModel);
-  setFlowCycle(currentFlowModel, +document.getElementById('flow-cycle').value);
+  redrawFlow();
 }).observe(document.getElementById('flow'));
 
 // Redraw the charts in the new theme's colors, keeping the current cycle.
 function repaint() {
   readPalette();
   renderTimeline(shownModel, document.getElementById('timeline'));
-  if (open.has('heatmap-fold')) renderHeatmap(shownModel, document.getElementById('heatmap'));
-  if (currentFlowModel) {
-    drawFlowBlocks(currentFlowModel);
-    setFlowCycle(currentFlowModel, +document.getElementById('flow-cycle').value);
-  }
+  if (heatmapFold.open) renderHeatmap(shownModel, document.getElementById('heatmap'));
+  if (currentFlowModel) redrawFlow();
 }
 
 // Theme: the stored choice, else the system setting. The inline script in
@@ -645,7 +642,7 @@ function renderTimeline(model, host) {
 // in the row that makes it and down to the row that uses it.
 function drawChain(model, root, cell, cellH) {
   const chain = model.analysis.limits.find((l) => l.chain)?.chain ?? [];
-  document.getElementById('chain-key').hidden = !chain.length;
+  for (const id of ['chain-key', 'flow-chain-key']) document.getElementById(id).hidden = !chain.length;
   const n = model.instructions.length;
   const x = (cycle) => LEFT + cycle * cell;
   const y = (row) => TOP + (row + 0.5) * cellH;
@@ -888,7 +885,7 @@ function renderHeatmap(model, host) {
 // one box per execution unit, retire at the bottom. The diagram is drawn to
 // the panel's width, at least W: wider panels get fewer unit rows and a
 // shorter diagram, and the text stays at full size.
-const FLOW = { W: 700, gap: 24, pad: 6, head: 20, name: 18, tokH: 18, tg: 3, font: 12, title: 14, small: 12, line: 13, band: 16 };
+const FLOW = { W: 700, gap: 24, pad: 6, head: 20, name: 18, tokH: 18, tg: 3, font: 12, title: 14, small: 12, line: 13, band: 16, ug: 6 };
 // unit kinds: the band word for units without a role line, and the legend's words
 const KIND = { int: 'integer', branch: 'branch', slow: 'slow (divider)', vec: 'FP/vector', mem: 'memory' };
 const CH = 0.62; // monospace advance per em; shortcut: estimates label widths, measure them if a font is wider
@@ -898,6 +895,31 @@ let currentFlowModel = null;
 // are sized from them once per run.
 let flowShape = { pile: {}, byUnit: new Map(), tokW: 30 };
 let flowLayout = null; // block and unit boxes from drawFlowBlocks, read by setFlowCycle
+let flowSpots = new Map(); // the place of each token in the last drawn cycle, by row
+const GLIDE = { duration: 300, easing: 'ease-in-out' };
+const stillPage = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Draws the boxes again at the current cycle. After a fold, `motion` moves the tokens and the panels below.
+function redrawFlow(motion = null) {
+  const host = document.getElementById('flow');
+  const before = host.clientHeight;
+  drawFlowBlocks(currentFlowModel);
+  setFlowCycle(currentFlowModel, +document.getElementById('flow-cycle').value, motion);
+  if (!motion || stillPage.matches) return;
+  host.animate([{ height: `${before}px`, overflow: 'clip' }, { height: `${host.clientHeight}px`, overflow: 'clip' }], motion);
+}
+
+// A click or a key on the heading of a block folds the block to that heading.
+function onFlowFold(e) {
+  const id = e.target.closest('.flow-fold')?.dataset.fold;
+  if (!id || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  setOpen(`flow-${id}`, !isOpen(`flow-${id}`));
+  redrawFlow(GLIDE);
+  // the new heading takes the focus of the old one
+  if (e.type === 'keydown') document.querySelector(`#flow [data-fold="${id}"]`).focus();
+}
+for (const type of ['click', 'keydown']) document.getElementById('flow').addEventListener(type, onFlowFold);
 
 // Mirror of the status text setFlowCycle writes; walking the run with this
 // finds the tallest line #flow-status must hold (see flowStatusHeight).
@@ -970,6 +992,7 @@ function closeFlow() {
   document.getElementById('flow-play').onclick = null;
   document.getElementById('flow-step').onclick = null;
   document.getElementById('flow-list').textContent = '';
+  cycleBar.style.minHeight = '';
   for (const line of document.querySelectorAll('#timeline line.flow-cur, #timeline line.flow-halo')) line.remove();
 }
 
@@ -981,6 +1004,7 @@ function renderFlow(model) {
   const play = document.getElementById('flow-play');
   const step = document.getElementById('flow-step');
   closeFlow();
+  flowSpots = new Map();
   if (model.events === null) {
     notice.hidden = false;
     notice.textContent =
@@ -991,7 +1015,6 @@ function renderFlow(model) {
     step.disabled = true;
     status.textContent = 'No issue events.';
     status.style.minHeight = '';
-    status.closest('.cycle-bar').style.minHeight = '';
     sliderValue.textContent = '';
     return;
   }
@@ -1013,7 +1036,7 @@ function renderFlow(model) {
   play.onclick = toggleFlowPlay;
   step.onclick = () => {
     stopFlow();
-    setFlowCycle(model, Math.min(flowCycleMax, +slider.value + 1));
+    setFlowCycle(model, Math.min(flowCycleMax, +slider.value + 1), GLIDE);
   };
   setFlowCycle(model, 0);
 }
@@ -1022,7 +1045,7 @@ function renderFlow(model) {
 // change): every box is sized from the run's peaks, so nothing moves while
 // the user steps. Top to bottom: dispatch and the waiting area, the unit
 // boxes (one per unit the CPU file lists, grouped into int, vec and mem
-// bands), retire.
+// bands), retire. A folded block keeps only its heading.
 function drawFlowBlocks(model) {
   const host = document.getElementById('flow');
   host.textContent = '';
@@ -1036,15 +1059,16 @@ function drawFlowBlocks(model) {
   const queueH = (n, w) => head + stackH(Math.ceil(Math.max(n, 1) / colsIn(w))) + pad;
   const box = (x, y, w, h) => ({ x, y, w, h, cols: colsIn(w) });
 
+  const folded = (id) => !isOpen(`flow-${id}`);
   const qW = (W - gap) / 2;
-  const blocks = { dispatch: box(0, 0, qW, queueH(pile.dispatch, qW)), waiting: box(qW + gap, 0, qW, queueH(pile.waiting, qW)) };
+  const blocks = { dispatch: box(0, 0, qW, queueH(pile.dispatch, qW)), waiting: box(qW + gap, 0, qW, folded('waiting') ? head + pad : queueH(pile.waiting, qW)) };
   const h1 = Math.max(blocks.dispatch.h, blocks.waiting.h);
   // execution ports, as in vendor block diagrams: one column per unit with its
   // name and role lines on top, grouped into int, vec and mem bands. Branch is
   // int's last column; dividers and other slow units fold into int as a row
   // of their own, tinted and dashed.
   const execY = h1 + gap;
-  const ug = 6;
+  const { ug } = FLOW; // the gap between two unit boxes
   const textW = (s, f) => Math.ceil(s.length * CH * f);
   const cols = model.units.map((n, u) => {
     const kind = n.cluster === 'other' || /div/i.test(n.name) ? 'slow' : n.cluster in KIND ? n.cluster : 'int';
@@ -1063,6 +1087,11 @@ function drawFlowBlocks(model) {
     if (!list.length) continue;
     bands.push({ band, y });
     y += bandH;
+    if (folded(band)) {
+      for (const c of list) units[c.u] = { x: 2 * pad, y: y - bandH, w: tokW, h: bandH, c, folded: true };
+      y += ug;
+      continue;
+    }
     let row = [];
     const flush = () => {
       if (!row.length) return;
@@ -1089,7 +1118,9 @@ function drawFlowBlocks(model) {
   const noUnit = { x: pad, y, cols: colsIn(W) };
   if (pile.noUnit) y += stackH(Math.ceil(pile.noUnit / noUnit.cols)) + ug;
   blocks.execute = box(0, execY, W, y - ug + pad - execY);
-  blocks.retire = box(0, execY + blocks.execute.h + gap, W, queueH(pile.retire, W));
+  blocks.retire = box(0, execY + blocks.execute.h + gap, W, folded('retire') ? head + pad : queueH(pile.retire, W));
+  blocks.waiting.folded = folded('waiting');
+  blocks.retire.folded = folded('retire');
   flowLayout = { W, blocks, units, noUnit };
   // the legend names each kind's units, so the colors read without the SVG
   for (const el of document.querySelectorAll('#flow-legend .flow-kind')) el.remove();
@@ -1105,14 +1136,26 @@ function drawFlowBlocks(model) {
   }
 
   const height = blocks.retire.y + blocks.retire.h + 1;
-  const root = svg('svg', { width: W + 1, height, viewBox: `-0.5 -0.5 ${W + 1} ${height}`, 'aria-hidden': 'true' });
+  const root = svg('svg', { width: W + 1, height, viewBox: `-0.5 -0.5 ${W + 1} ${height}` });
+  // the list under the timeline has the same content as text; only the headings that fold are controls
+  const art = svg('g', { 'aria-hidden': 'true' });
+  const heads = svg('g', {});
+  root.append(art, heads);
+  // the mark of a heading that folds, and the area to click
+  const mark = (id, name, x, y, w, h) => {
+    const g = svg('g', { class: 'flow-fold', 'data-fold': id, role: 'button', tabindex: 0, 'aria-expanded': String(!folded(id)), 'aria-label': name });
+    g.appendChild(svg('rect', { x, y, width: w, height: h, rx: 3, fill: 'transparent' }));
+    g.appendChild(svg('path', { d: folded(id) ? 'M0,-4 L6,0 L0,4 z' : 'M-1,-3 L7,-3 L3,3 z', transform: `translate(${x + 3},${y + h / 2})`, fill: FLOW_COLORS.muted }));
+    heads.appendChild(g);
+  };
+  const markW = 14;
   const defs = svg('defs', {});
   const marker = svg('marker', { id: 'flow-arrow', viewBox: '0 0 8 8', refX: 8, refY: 4, markerWidth: 8, markerHeight: 8, orient: 'auto' });
   marker.appendChild(svg('path', { d: 'M0,0 L8,4 L0,8 z', fill: FLOW_COLORS.edge }));
   defs.appendChild(marker);
-  root.appendChild(defs);
+  art.appendChild(defs);
   const arrow = (x1, y1, x2, y2) =>
-    root.appendChild(svg('line', { x1, y1, x2, y2, stroke: FLOW_COLORS.edge, 'stroke-width': 1.5, 'marker-end': 'url(#flow-arrow)' }));
+    art.appendChild(svg('line', { x1, y1, x2, y2, stroke: FLOW_COLORS.edge, 'stroke-width': 1.5, 'marker-end': 'url(#flow-arrow)' }));
   for (const b of [blocks.dispatch, blocks.waiting]) arrow(b.x + b.w / 2, b.h + 2, b.x + b.w / 2, execY - 2);
   arrow(W / 2, blocks.retire.y - gap + 2, W / 2, blocks.retire.y - 2);
 
@@ -1121,17 +1164,25 @@ function drawFlowBlocks(model) {
     const b = blocks[cls];
     const g = svg('g', { class: 'flow-block', 'data-block': cls });
     g.appendChild(svg('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 4, fill: FLOW_COLORS.block, stroke: FLOW_COLORS.edge }));
-    const t = svg('text', { x: b.x + pad, y: b.y + 17, 'font-size': title, 'font-weight': 600 });
+    const folds = b.folded !== undefined;
+    const t = svg('text', { x: b.x + pad + (folds ? markW : 0), y: b.y + 17, 'font-size': title, 'font-weight': 600 });
     t.textContent = names[cls];
     g.appendChild(t);
+    if (folds) {
+      mark(cls, names[cls], b.x + pad - 2, b.y + 2, b.w - 2 * pad, head);
+      if (b.folded) Object.assign(t.dataset, { count: cls, name: names[cls] });
+    }
     if (cls === 'execute') {
       for (const bd of bands) {
-        const t = svg('text', { class: 'flow-band', x: 2 * pad, y: bd.y + 13, 'font-size': small, 'font-weight': 600, fill: FLOW_COLORS[bd.band] });
+        const t = svg('text', { class: 'flow-band', x: 2 * pad + markW, y: bd.y + 13, 'font-size': small, 'font-weight': 600, fill: FLOW_COLORS[bd.band] });
         t.textContent = KIND[bd.band];
         g.appendChild(t);
+        mark(bd.band, KIND[bd.band], 2 * pad - 2, bd.y, W - 4 * pad, bandH);
+        if (folded(bd.band)) Object.assign(t.dataset, { count: bd.band, name: KIND[bd.band] });
       }
       model.resources.forEach((name, u) => {
         const { x, y: uy, w, h, c } = units[u];
+        if (units[u].folded) return;
         const ugr = svg('g', { class: 'flow-unit', 'data-unit': u, 'data-kind': c.kind, transform: `translate(${x},${uy})` });
         const rect = { width: w, height: h, rx: 3, fill: FLOW_COLORS.surface, stroke: FLOW_COLORS[c.kind], 'stroke-width': 1.5 };
         if (c.kind === 'slow') rect['stroke-dasharray'] = '4 3';
@@ -1145,19 +1196,23 @@ function drawFlowBlocks(model) {
         g.appendChild(ugr);
       });
     }
-    root.appendChild(g);
+    art.appendChild(g);
   }
   const tg = svg('g', { class: 'flow-tokens' });
-  root.appendChild(tg);
+  art.appendChild(tg);
   host.appendChild(root);
 }
 
 // A multi-resource instruction gets one token, drawn on its first held unit,
 // with data-units naming every held unit; each other held unit gets a hollow
 // marker with the same label. The text list below the diagram carries the
-// same set (with names), so nothing is only in the SVG.
-function setFlowCycle(model, cycle) {
+// same set (with names), so nothing is only in the SVG. With `motion` (the
+// timing of an animation) each token moves from its place in the last drawn cycle.
+function setFlowCycle(model, cycle, motion = null) {
   if (!currentFlowModel) return; // a no-events load tore the diagram down
+  if (stillPage.matches) motion = null;
+  const before = flowSpots;
+  flowSpots = new Map();
   const slider = document.getElementById('flow-cycle');
   slider.value = cycle;
   document.getElementById('flow-cycle-value').textContent = `cycle ${cycle} of ${flowCycleMax}`;
@@ -1202,6 +1257,7 @@ function setFlowCycle(model, cycle) {
   const counts = { dispatch: 0, waiting: 0, execute: 0, retire: 0 };
   let noUnitCount = 0;
   const inFlight = {};
+  const hidden = {}; // the number of tokens in each folded block
   for (const t of tokens) {
     // waiting and ready are both not yet issued: one shared area, one count
     const block = t.stage === 'ready' ? 'waiting' : t.stage;
@@ -1210,12 +1266,20 @@ function setFlowCycle(model, cycle) {
     const inLatency = block === 'execute' && t.units.length === 0 && t.lastUnits.length > 0;
     const n = counts[block]++;
     let x, y;
+    let fold = null; // the folded block that hides the token
+    let gapX; // the middle of the gap on the right of its unit
     if (block === 'execute') {
       const onUnit = inLatency ? t.lastUnits[0] : t.units[0];
       if (onUnit !== undefined) {
         const k = onUnitCount[onUnit] || 0;
         onUnitCount[onUnit] = k + 1;
-        [x, y] = unitSlot(onUnit, k);
+        if (units[onUnit].folded) {
+          fold = units[onUnit].c.band;
+          ({ x, y } = units[onUnit]);
+        } else {
+          [x, y] = unitSlot(onUnit, k);
+          gapX = units[onUnit].x + units[onUnit].w + FLOW.ug / 2;
+        }
       } else {
         const k = noUnitCount++;
         x = noUnit.x + (k % noUnit.cols) * step;
@@ -1223,8 +1287,13 @@ function setFlowCycle(model, cycle) {
       }
     } else {
       const b = blocks[block];
-      x = b.x + pad + (n % b.cols) * step;
-      y = b.y + head + Math.floor(n / b.cols) * (tokH + tgap);
+      if (b.folded) {
+        fold = block;
+        ({ x, y } = b);
+      } else {
+        x = b.x + pad + (n % b.cols) * step;
+        y = b.y + head + Math.floor(n / b.cols) * (tokH + tgap);
+      }
     }
     if (t.units.length > 1) {
       // the solid token stays on units[0]; each other held unit gets a hollow
@@ -1232,6 +1301,7 @@ function setFlowCycle(model, cycle) {
       for (const u of t.units.slice(1)) {
         const k = onUnitCount[u] || 0;
         onUnitCount[u] = k + 1;
+        if (units[u].folded) continue;
         const [mx, my] = unitSlot(u, k);
         const mg = svg('g', { class: 'flow-marker', 'data-instr': t.instr, 'data-iter': t.iter });
         mg.appendChild(svg('rect', { x: mx + 1, y: my + 1, width: tokW - 2, height: tokH - 2, rx: 3, fill: FLOW_COLORS.hollow, stroke: FLOW_COLORS.token, 'stroke-width': 2 }));
@@ -1241,6 +1311,11 @@ function setFlowCycle(model, cycle) {
         mg.appendChild(svg('title', {})).textContent = withLabel(model, t.iter, t.instr, `on ${t.units.map((x) => unitRef(model, x)).join(', ')}`);
         tg.appendChild(mg);
       }
+    }
+    if (fold) {
+      hidden[fold] = (hidden[fold] ?? 0) + 1;
+      flowSpots.set(t.row, { x, y, g: null });
+      continue;
     }
     const g = svg('g', {
       class: 'flow-token',
@@ -1260,6 +1335,13 @@ function setFlowCycle(model, cycle) {
     const lt = svg('text', { x: x + tokW / 2, y: y + tokH / 2, 'font-size': font, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: inLatency ? FLOW_COLORS.text : FLOW_COLORS.tokenText });
     lt.textContent = instanceLabel(model, t.iter, t.instr);
     g.appendChild(lt);
+    if (t.progress) {
+      const [over, total] = t.progress;
+      const dash = (n) => `${n / total} 1`;
+      const line = svg('path', { class: 'flow-progress', d: `M${x + 2},${y + tokH - 2.5}h${tokW - 4}`, pathLength: 1, 'stroke-dasharray': dash(over), stroke: inLatency ? FLOW_COLORS.token : FLOW_COLORS.tokenText, 'stroke-width': 2.5 });
+      g.appendChild(line);
+      if (motion) line.animate([{ strokeDasharray: dash(over - 1) }, { strokeDasharray: dash(over) }], motion);
+    }
     const state = inLatency
       ? `executing (latency), last on ${unitRef(model, t.lastUnits[0])}`
       : t.units.length
@@ -1270,6 +1352,41 @@ function setFlowCycle(model, cycle) {
     g.addEventListener('mouseenter', () => highlightLine(model.lines?.[t.instr]));
     g.addEventListener('mouseleave', () => highlightLine(null));
     tg.appendChild(g);
+    flowSpots.set(t.row, { x, y, g, gapX });
+    if (motion) {
+      const from = before.get(t.row) ?? { x, y, g: null };
+      g.animate([{ transform: `translate(${from.x - x}px, ${from.y - y}px)`, opacity: from.g ? 1 : 0 }, { transform: 'none', opacity: 1 }], motion);
+    }
+  }
+  // a token that retired, or that goes into a folded block, fades out
+  for (const [row, from] of motion ? before : []) {
+    const now = flowSpots.get(row);
+    if (!from.g || now?.g) continue;
+    const to = now ?? from;
+    from.g.setAttribute('class', 'flow-gone');
+    tg.appendChild(from.g);
+    from.g.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.x - from.x}px, ${to.y - from.y}px)`, opacity: 0 }], motion).onfinish = () => from.g.remove();
+  }
+  for (const t of document.querySelectorAll('#flow [data-count]')) t.textContent = `${t.dataset.name}: ${hidden[t.dataset.count] ?? 0} instructions`;
+  // each result that ends a wait in this cycle: out of the top of its unit, along the
+  // gap above the units, then down the gap beside the unit of the instruction that waited
+  const chain = model.analysis.limits.find((l) => l.chain)?.chain ?? [];
+  for (const [k, r] of model.results[cycle].entries()) {
+    if (r.unit === undefined) continue; // an instruction without a unit, such as an eliminated move
+    const { x: ux, y: uy, w } = units[r.unit];
+    const to = flowSpots.get(r.to);
+    const lane = uy - 3 - 3 * (k % 4);
+    const x1 = ux + w - 8;
+    const [x2, y2] = to.gapX ? [to.x + tokW, to.y + tokH / 2] : [to.x + tokW - 8, uy > to.y ? to.y + tokH : to.y];
+    const path = [[x1, uy], [x1, lane], ...(to.gapX ? [[to.gapX, lane], [to.gapX, y2]] : [[x2, lane]]), [x2, y2]];
+    const limit = chain.some((e) => e.from === model.rows[r.from].instr && e.to === model.rows[r.to].instr);
+    const g = svg('g', { class: `flow-result${limit ? ' is-limit' : ''}`, 'data-from': r.from, 'data-to': r.to });
+    const color = limit ? FLOW_COLORS.text : FLOW_COLORS.edge;
+    g.appendChild(svg('polyline', { points: path.join(' '), fill: 'none', stroke: color, 'stroke-width': limit ? 2.5 : 1.5 }));
+    const dot = svg('circle', { cx: x2, cy: y2, r: limit ? 5 : 4, fill: color, stroke: FLOW_COLORS.surface });
+    g.appendChild(dot);
+    tg.appendChild(g);
+    if (motion) dot.animate(path.map(([x, y]) => ({ transform: `translate(${x - x2}px, ${y - y2}px)` })), motion);
   }
   // The waiting area keeps the size of the run's peak; a peak cycle's extra
   // tokens show as one +N instead of moving the box.
@@ -1292,7 +1409,11 @@ function setFlowCycle(model, cycle) {
         : t.lastUnits.length > 0
           ? `executing (latency), last on ${t.lastUnits.map((u) => unitRef(model, u)).join(', ')}`
           : t.stage;
-    li.textContent = `${t.stage}: ${instanceLabel(model, t.iter, t.instr)} ${model.instructions[t.instr]} — ${state}`;
+    const notes = t.progress ? [`cycle ${t.progress[0]} of ${t.progress[1]}`] : [];
+    for (const r of model.results[cycle]) {
+      if (r.to === t.row) notes.push(`${r.registers.join(', ')} comes from ${instanceLabel(model, model.rows[r.from].iter, model.rows[r.from].instr)}`);
+    }
+    li.textContent = `${t.stage}: ${instanceLabel(model, t.iter, t.instr)} ${model.instructions[t.instr]} — ${[state, ...notes].join(', ')}`;
     ul.appendChild(li);
   }
   const host = document.getElementById('flow-list');
@@ -1313,7 +1434,8 @@ function startFlowTimer() {
   flowTimer = setInterval(() => {
     const next = +document.getElementById('flow-cycle').value + 1;
     if (next > flowCycleMax) return stopFlow();
-    setFlowCycle(currentFlowModel, next);
+    // the motion ends before the next cycle comes
+    setFlowCycle(currentFlowModel, next, { ...GLIDE, duration: Math.min(GLIDE.duration, 800 / +speed.value) });
   }, 1000 / +speed.value);
 }
 function toggleFlowPlay() {

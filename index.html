@@ -67,16 +67,9 @@
         <p id="model-check"></p>
         <label id="alias-field" hidden><input type="checkbox" id="alias"> Loads wait for each earlier store (-noalias=false)</label>
       </section>
-      <section class="panel" aria-labelledby="h-instructions">
-        <h2 id="h-instructions">Instructions</h2>
-        <div id="instructions" class="scroll"></div>
-      </section>
-      <section id="scope" class="panel" aria-labelledby="h-scope">
-        <h2 id="h-scope">Not in the model, and what to measure next</h2>
-        <div id="scope-body"></div>
-      </section>
-      <button id="flow-toggle" class="btn" type="button" aria-expanded="false" aria-controls="cycle-bar flow-panel">CPU flow: step through the run</button>
-      <div id="cycle-bar" class="cycle-bar" hidden>
+      <!-- the bar is not in the panel, so it stays on screen with the timeline -->
+      <div id="cycle-bar" class="cycle-bar">
+        <h2 id="h-flow"><button id="flow-toggle" type="button" aria-expanded="true" aria-controls="flow-panel">CPU flow</button></h2>
         <button id="flow-play" class="btn" type="button">Play</button>
         <label for="flow-speed">Speed</label>
         <input type="range" id="flow-speed" min="1" max="30" value="4" step="1" aria-valuetext="4 cycles per second">
@@ -87,15 +80,24 @@
         <output id="flow-cycle-value" for="flow-cycle"></output>
         <p id="flow-status" role="status" aria-live="polite"></p>
       </div>
-      <section id="flow-panel" class="panel" aria-labelledby="h-flow" hidden>
-        <h2 id="h-flow">CPU flow</h2>
+      <section id="flow-panel" class="panel" aria-labelledby="h-flow">
         <p id="flow-notice" hidden></p>
         <div id="flow"></div>
-        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>token: an instruction in flight, in the block it is in, labelled iteration:mnemonic:line (iteration 0 is the first pass through the loop, line is 1-based in the editor)</span><span><i class="swatch-latency"></i>executing (latency): unit hold ended, result not ready yet</span><span><i class="swatch-shared"></i>shared hold: the token's tag on every other unit it holds this cycle</span></p>
+        <details id="flow-legend-fold" open>
+        <summary>Key</summary>
+        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>token: an instruction in flight, in the block it is in, labelled iteration:mnemonic:line (iteration 0 is the first pass through the loop, line is 1-based in the editor)</span><span><i class="swatch-latency"></i>executing (latency): unit hold ended, result not ready yet</span><span><i class="swatch-progress"></i>the part of the latency that is over</span><span><i class="swatch-result"></i>the result that ends the wait of an instruction</span><span id="flow-chain-key" hidden><span class="swatch-chain"></span>the same, on the chain that limits the loop</span><span><i class="swatch-shared"></i>shared hold: the token's tag on every other unit it holds this cycle</span></p>
+        </details>
+      </section>
+      <section class="panel" aria-labelledby="h-instructions">
+        <details id="instructions-fold" open>
+          <summary><h2 id="h-instructions">Instructions</h2></summary>
+          <div id="instructions" class="scroll"></div>
+        </details>
       </section>
       <section class="panel" aria-labelledby="h-timeline">
+        <details id="timeline-fold" open>
+        <summary><h2 id="h-timeline">Timeline</h2></summary>
         <div id="timeline-head">
-          <h2 id="h-timeline">Timeline</h2>
           <p id="notice" hidden></p>
           <details id="notice-more" hidden><summary>Why is it cut?</summary></details>
           <!-- the swatch list comes first; render.js prepends it, then the run stats sit on the float's right -->
@@ -105,6 +107,13 @@
         <details id="busy-fold">
           <summary>Busy share of each unit, with the warm-up</summary>
           <div id="busy" hidden></div>
+        </details>
+        </details>
+      </section>
+      <section id="scope" class="panel" aria-labelledby="h-scope">
+        <details id="scope-fold" open>
+          <summary><h2 id="h-scope">Not in the model, and what to measure next</h2></summary>
+          <div id="scope-body"></div>
         </details>
       </section>
       <section class="panel" aria-labelledby="h-validation">

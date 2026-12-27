@@ -60,6 +60,11 @@ const text = async (page, sel) => (await page.locator(sel).innerText()).split('\
 const cells = (page, sel) => page.locator(sel).evaluate((t) => [...t.rows].map((r) => [...r.cells].map((c) => c.innerText.trim())));
 // the row of a table whose first cell starts with a name
 const row = async (page, sel, name) => (await cells(page, sel)).find((r) => r[0].startsWith(name)) ?? [];
+const atCycle = (page, cycle) => page.locator('#flow-cycle').fill(String(cycle));
+// the place of each token on the page, by its label
+const tokens = (page) => page.locator('.flow-token').evaluateAll((l) => Object.fromEntries(l.map((g) => { const r = g.querySelector('rect').getBoundingClientRect(); return [g.querySelector('text').textContent, [r.x, r.y]]; })));
+// holds each animation of the flow at a time, or ends it
+const freeze = (page, time) => page.evaluate((t) => { for (const a of document.querySelector('#flow').getAnimations({ subtree: true })) { if (t === 'end') a.finish(); else { a.pause(); a.currentTime = t; } } }, time);
 const onScreen = (page, sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
 
 const tasks = {
@@ -188,6 +193,7 @@ const tasks = {
     expect(await text(page, '#evidence')).toContain('Candidates');
     await expect(page.locator('.is-limit, .tag')).toHaveCount(0);
     await expect(page.locator('#chain-key')).toBeHidden();
+    await expect(page.locator('#flow-chain-key')).toBeHidden();
   },
 
   async 'one bound explains 90% of the cycles: mostly, and the row limit is the reason for a short run'(page) {
@@ -321,6 +327,90 @@ const tasks = {
     await expect(check).not.toHaveText('Checking the instruction values against simdref.', { timeout: 60000 });
     expect(await check.innerText()).toBe('Check these values of the model first, simdref has other measured values: vfmadd231ps latency in the chain 6, measured 4 (line 4). With the measured values the loop needs at least 4.00 cycles.');
   },
+
+  async 'a step moves each token from its place in the last cycle'(page) {
+    await run(page, oneAccumulator);
+    await atCycle(page, 1);
+    const before = await tokens(page);
+    await page.locator('#flow-step').click();
+    await freeze(page, 0);
+    const start = await tokens(page);
+    await freeze(page, 'end');
+    const end = await tokens(page);
+    const stay = Object.keys(before).filter((name) => name in end);
+    expect(stay.filter((name) => before[name].join() !== end[name].join()).length, 'tokens that change place').toBeGreaterThan(3);
+    for (const name of stay) for (const k of [0, 1]) expect(start[name][k], name).toBeCloseTo(before[name][k], 0);
+  },
+
+  async 'the slider and a system with reduced motion draw a cycle without motion'(page) {
+    await run(page, oneAccumulator);
+    const moving = () => page.evaluate(() => document.querySelector('#flow').getAnimations({ subtree: true }).length);
+    await atCycle(page, 3);
+    expect(await moving()).toBe(0);
+    await page.locator('#flow-step').click();
+    expect(await moving()).toBeGreaterThan(0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await atCycle(page, 3);
+    await page.locator('#flow-step').click();
+    expect(await moving()).toBe(0);
+  },
+
+  async 'a token shows the part of its latency that is over'(page) {
+    await run(page, oneAccumulator);
+    // a load of 7 cycles and a multiply-add of 4
+    expect((await row(page, '.instructions', '4'))[4]).toBe('11');
+    const seen = [];
+    for (let cycle = 0; cycle < 25; cycle++) {
+      await atCycle(page, cycle);
+      const part = await page.locator('.flow-token[data-iter="0"][data-instr="1"] .flow-progress').evaluateAll((l) => l.map((e) => parseFloat(getComputedStyle(e).strokeDasharray)));
+      const note = (await page.locator('#flow-list li').allTextContents()).filter((t) => t.startsWith('execute: 0:vfmadd231ps:4 '));
+      if (part.length || note.length) seen.push([...part, note.join().split(', ').find((t) => t.startsWith('cycle '))]);
+    }
+    expect(seen.map(([, note]) => note)).toEqual(Array.from({ length: 11 }, (_, i) => `cycle ${i + 1} of 11`));
+    seen.forEach(([part], i) => expect(part).toBeCloseTo((i + 1) / 11, 3));
+  },
+
+  async 'a result goes to the instruction that waited for it, thick on the limiting chain'(page) {
+    await run(page, oneAccumulator);
+    // rows of 5 instructions: 1 is the multiply-add of iteration 0, 6 the one of iteration 1
+    const chain = page.locator('.flow-result[data-from="1"][data-to="6"]');
+    let cycle = 0;
+    while (cycle < 40 && !(await chain.count())) await atCycle(page, ++cycle);
+    await expect(chain).toHaveClass('flow-result is-limit');
+    await expect(page.locator('#flow-chain-key')).toBeVisible();
+    await expect(page.locator('#flow-list li', { hasText: ' 1:vfmadd231ps:4 ' })).toContainText('YMM0 comes from 0:vfmadd231ps:4');
+    const gap = await page.evaluate(() => {
+      const dot = document.querySelector('.flow-result[data-to="6"] circle').getBoundingClientRect();
+      const token = document.querySelector('.flow-token[data-iter="1"][data-instr="1"] rect').getBoundingClientRect();
+      const [x, y] = [dot.x + dot.width / 2, dot.y + dot.height / 2];
+      return Math.max(token.left - x, x - token.right, token.top - y, y - token.bottom);
+    });
+    expect(gap, 'the line ends at the token').toBeLessThanOrEqual(1);
+    // the load ends the wait of the first multiply-add, and it is not on the chain
+    for (cycle = 0; cycle < 40 && !(await page.locator('.flow-result[data-from="0"][data-to="1"]').count()); ) await atCycle(page, ++cycle);
+    await expect(page.locator('.flow-result[data-from="0"][data-to="1"]')).toHaveClass('flow-result');
+  },
+
+  async 'a block of the CPU flow folds to its name and the number of its instructions'(page) {
+    await run(page, oneAccumulator);
+    await atCycle(page, 8);
+    const all = await page.locator('.flow-token').count();
+    for (const id of ['waiting', 'int', 'vec', 'mem', 'retire']) {
+      const head = page.locator(`#flow [data-fold="${id}"]`);
+      const height = () => page.locator('#flow svg').evaluate((e) => e.getBoundingClientRect().height);
+      const open = await height();
+      await head.focus();
+      await page.keyboard.press('Enter');
+      await expect(head).toBeFocused();
+      await expect(head).toHaveAttribute('aria-expanded', 'false');
+      const shown = await page.locator('.flow-token').count();
+      await expect(page.locator(`#flow [data-count="${id}"]`)).toHaveText(new RegExp(`: ${all - shown} instructions$`));
+      if (id !== 'waiting') expect(await height(), id).toBeLessThan(open);
+      await head.click();
+      await expect(head).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.locator('.flow-token')).toHaveCount(all);
+    }
+  },
 };
 
 // one planted defect for each task: [file, text, wrong text]
@@ -348,6 +438,11 @@ const defects = {
   'a chain through memory needs the option, and the page offers it': ['render.js', "alias.checked ? ['-noalias=false']", "alias.checked ? ['-noalias=true']"],
   'a chain that an idiom breaks is no limit of the hardware': ['answer.js', 'if (inModelOnly(a)) {', 'if (false) {'],
   'the check against simdref names a wrong latency in the chain': ['render.js', 'check.textContent = modelCheck(ann, model);', "check.textContent = '';"],
+  'a step moves each token from its place in the last cycle': ['render.js', 'before.get(t.row) ?? { x, y, g: null }', '{ x, y, g: null }'],
+  'the slider and a system with reduced motion draw a cycle without motion': ['render.js', 'if (stillPage.matches) motion = null;', ''],
+  'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],
+  'a result goes to the instruction that waited for it, thick on the limiting chain': ['render.js', 'const limit = chain.some(', 'const limit = !chain.some('],
+  'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],
 };
 
 for (const [name, task] of Object.entries(tasks)) {
@@ -371,27 +466,40 @@ for (const [name, task] of Object.entries(tasks)) {
   });
 }
 
-test('a new visit starts with the folds closed, and the browser keeps the open ones', async ({ page }) => {
+test('a new visit starts with the CPU flow open and the details closed, and the browser keeps each fold', async ({ page }) => {
   await page.goto('/');
   await run(page, oneAccumulator);
   const toggle = page.locator('#flow-toggle');
-  for (const sel of ['#cycle-bar', '#flow-panel', '#busy', '#heatmap', '#validation-table']) await expect(page.locator(sel)).toBeHidden();
+  const folds = ['#flow-legend-fold', '#instructions-fold', '#timeline-fold', '#scope-fold'];
+  await expect(page.locator('#flow svg .flow-block')).toHaveCount(4);
+  for (const sel of ['#busy', '#heatmap', '#validation-table']) await expect(page.locator(sel)).toBeHidden();
+  for (const sel of folds) {
+    const body = page.locator(`${sel} > :not(summary)`).last();
+    await expect(body).toBeVisible();
+    await page.locator(`${sel} > summary`).click();
+    await expect(body).toBeHidden();
+  }
+  await page.locator('#heatmap-fold summary').click();
+  await expect(page.locator('#heatmap svg')).toBeVisible();
+  await page.locator('#flow [data-fold="retire"]').click();
+  await page.reload();
+  await run(page, oneAccumulator);
+  await expect(page.locator('#heatmap svg')).toBeVisible();
+  await expect(page.locator('#busy')).toBeHidden();
+  for (const sel of folds) await expect(page.locator(sel)).not.toHaveAttribute('open');
+  await expect(page.locator('#flow [data-fold="retire"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#flow [data-fold="waiting"]')).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  for (const sel of ['#flow-panel', '#flow-play', '#flow-cycle', '#flow-status']) await expect(page.locator(sel)).toBeHidden();
   await expect(page.locator('#timeline line.flow-cur')).toHaveCount(0);
+  await page.reload();
+  await run(page, oneAccumulator);
+  await expect(page.locator('#flow-panel')).toBeHidden();
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#flow svg .flow-block')).toHaveCount(4);
   expect(await onScreen(page, '#cycle-bar')).toBe(true);
-  await page.locator('#heatmap-fold summary').click();
-  await expect(page.locator('#heatmap svg')).toBeVisible();
-  await page.reload();
-  await run(page, oneAccumulator);
-  await expect(page.locator('#flow svg')).toBeVisible();
-  await expect(page.locator('#heatmap svg')).toBeVisible();
-  await expect(page.locator('#busy')).toBeHidden();
-  await toggle.click();
-  await expect(page.locator('#flow-panel')).toBeHidden();
-  await expect(page.locator('#timeline line.flow-cur')).toHaveCount(0);
 });
 
 test('Ctrl+Enter runs, and an edit removes the marks of the old run', async ({ page }) => {

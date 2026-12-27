@@ -54,9 +54,10 @@ the hardware does not have this limit.
 
 ### CPU flow
 
-A button opens the CPU flow diagram and a sticky cycle bar above the timeline. The
+Each panel folds to its heading, and so do the waiting, retire, integer, FP/vector and
+memory blocks of the diagram. A folded block shows the number of its instructions. The
 busy share of each unit, the comparison with simdref, the heatmap and the "Data
-tables" start closed. The browser keeps the open ones, but not the "Data tables".
+tables" start closed. The browser keeps each fold, but not the "Data tables".
 
 The CPU flow diagram shows the dispatch, scheduler-waiting,
 scheduler-ready, execution-unit and retire blocks, with one box per real unit
@@ -69,6 +70,12 @@ speed slider for play) moves
 the tokens cycle by cycle, highlights the same column in the timeline, and
 updates an aria-live line with the cycle and busy units. Dropped JSON without
 issue events shows a notice instead of the diagram.
+
+A line on each executing token shows the part of its latency that is over. A line
+from a unit to a token shows the result that ended the wait of that token. It is
+thick on the chain that limits the loop. The wait of an instruction with a memory
+operand can end before the result is complete, because its load starts first. With
+the reduced motion setting of the system, the tokens change place without motion.
 
 Execution units appear under vendor-style names (`Port 0`, `ALU0`, `FP1`,
 `S0`, `V2`, `L0`) in integer, FP/vector and memory bands, with dividers as

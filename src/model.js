@@ -81,6 +81,7 @@ export function buildModel(json) {
   if (events) {
     for (const ev of events) rowEvents[ev.instr + ev.iter * n] = ev;
   }
+  const resultUnit = new Array(rows.length); // the unit that gives the result of a row
   rows.forEach((r, i) => {
     const ev = rowEvents[i];
     const span = (a, b, stage, opts) => {
@@ -103,12 +104,28 @@ export function buildModel(json) {
         if (ev.cycle + u.hold >= holdEnd) lastUnits = [u.unit];
       }
       holdEnd = Math.max(holdEnd, ev.cycle + 1);
+      resultUnit[i] = lastUnits[0];
       span(ev.cycle, Math.min(holdEnd, r.executed), 'execute', { units: ev.units.map((u) => [u.unit, ev.cycle, ev.cycle + u.hold]) });
       span(Math.max(holdEnd, ev.cycle), r.executed, 'execute', { latency: true, lastUnits, allUnits: ev.units.map((u) => u.unit) });
     } else {
       span(r.issued, r.executed, 'execute', { latency: true });
     }
     span(r.executed, r.retired, 'retire');
+  });
+
+  // The results that end a wait for operands, by the cycle in which they come. A wait
+  // that no register explains (a store behind an older load) has no entry.
+  const inputs = Map.groupBy(region.LoopBoundsView?.Dependencies ?? [], (e) => e.to);
+  const results = enter.map(() => []);
+  rows.forEach((r, i) => {
+    if (r.ready <= r.dispatched + 1) return;
+    for (const e of inputs.get(r.instr) ?? []) {
+      const from = i - r.instr - e.distance * n + e.from;
+      if (from < 0 || rows[from].issued + e.latency !== r.ready) continue;
+      const same = results[r.ready].find((x) => x.from === from && x.to === i);
+      if (same) same.registers.push(e.register);
+      else results[r.ready].push({ from, to: i, unit: resultUnit[from], registers: [e.register] });
+    }
   });
 
   return {
@@ -126,6 +143,7 @@ export function buildModel(json) {
     // null unless run with our patched llvm-mca's -issue-events flag
     events,
     cycleIndex: { enter, maxCycle },
+    results,
   };
 }
 
@@ -186,7 +204,9 @@ export function tokenPositionsAt(model, cycle) {
       }
       if (opts.lastUnits) lastUnits = opts.lastUnits;
     }
-    tokens.push({ instr: r.instr, iter: r.iter, stage, units, lastUnits });
+    // the part of the latency that is over at the end of this cycle
+    const progress = stage === 'execute' ? [cycle - r.issued + 1, r.executed - r.issued] : null;
+    tokens.push({ row: i, instr: r.instr, iter: r.iter, stage, units, lastUnits, progress });
   }
   return tokens;
 }
