@@ -1,10 +1,9 @@
 # simd-labs visualizer
 
-A static web page that renders the output of llvm-mca's timeline and
-resource pressure views. Open the page, drop a JSON file produced by
-llvm-mca onto it, and it draws the pipeline timeline (dispatched, ready,
-issued, executed, retired per instruction and iteration) plus a heatmap
-of per-resource pressure.
+A static web page that runs llvm-mca on an assembly loop and shows what limits
+the loop, by how much, and where the CPU has free capacity. Under the answer it
+draws the pipeline timeline (dispatched, ready, issued, executed, retired per
+instruction and iteration). It also draws a JSON file of llvm-mca.
 
 ## Generating input
 
@@ -12,21 +11,49 @@ The page can also analyze a loop directly: paste assembly, or drop a `.s`
 file, pick a CPU from the list (filled from `cpus.json`) and an iteration
 count, and hit Run. llvm-mca runs as WASM in a Web Worker, so the page stays
 responsive; the ~12 MB binary downloads on page load and the Run button shows
-progress until it is ready. Runs pass `-mtriple <group> -mcpu <cpu>
--iterations <n> -timeline -json -issue-events`; the timeline view keeps at most 10
-iterations, and the page shows a notice when the cap cuts the output.
+progress until it is ready. A click on Run, or Ctrl+Enter, starts two kinds of
+runs. The first one draws the timeline: it passes `-mtriple <group> -mcpu <cpu>
+-iterations <n> -timeline -json -issue-events -loop-bounds`, keeps at most 10
+iterations, and the page shows a notice when the cap cuts the output. The next
+ones find the steady state: they add `-dispatch-stats` and more iterations until
+the loop repeats.
 
 The page opens with an x86 SSE2 example loop for znver4 in the box (src/examples.js);
 Run starts it. A change of CPU puts in the example for that CPU's architecture
 (AArch64 AdvSIMD, RV64I), unless the box holds the user's own asm. The empty
-page's button runs the selected CPU's example. Results
-show the CPU flow diagram and the timeline under one sticky cycle bar: side by
-side on wide screens, stacked below 1300px. The flow diagram scales to its
-column and never scrolls; the timeline scrolls sideways when it has more cycles
-than fit. The heatmap
-follows, and the text tables sit in a collapsed "Data tables" section. A
-header button switches light and dark mode; the choice is kept in
+page's button runs the selected CPU's example. A header button switches light and dark mode; the choice is kept in
 localStorage, and without one the page follows the system setting.
+
+### The answer
+
+- `Cycles per iteration` is the mean distance between retired iterations after
+  the warm-up. The headline names the limit and what the loop still needs without it.
+- `Without it` is the highest bound when the instructions that fill the units, or the
+  dependencies of the chain, are gone. A second equal chain stays.
+- `Dependency chain` is the slowest cycle of dependencies: its latency divided by
+  the number of iterations that it crosses. The editor, the instruction table and
+  the timeline mark this chain.
+- `Execution units` is the largest work on a set of units divided by the number of
+  units in the set.
+- `Dispatch` is the number of cycles to dispatch the micro-ops of one iteration.
+- A bound is the limit when it is within 2% of the cycles per iteration. At 90% or
+  more, the page says "mostly". Below that, it says "not determined". In both cases
+  it shows the candidates.
+- `Free capacity` is the count of dispatch slots and unit cycles that the loop does
+  not use. The instruction table shows how many more copies of each line fit.
+- `Keep as A, then compare` keeps the result. The next run becomes B. Set the
+  elements per iteration to compare loops with different unroll factors.
+- The last section lists what the model leaves out and gives a `perf stat` command.
+
+The instruction table counts the cycles that each line waits for its operands and
+for a free unit. All values come from the model. The page compares the model with
+the measured values of simdref and names each large difference.
+
+### CPU flow
+
+A button opens the CPU flow diagram and a sticky cycle bar above the timeline. The
+busy share of each unit, the comparison with simdref, the heatmap and the "Data
+tables" start closed. The browser keeps the open ones, but not the "Data tables".
 
 The CPU flow diagram shows the dispatch, scheduler-waiting,
 scheduler-ready, execution-unit and retire blocks, with one box per real unit
@@ -52,6 +79,8 @@ Tooltips and the data tables keep llvm-mca's own name next to the vendor
 name. The file holds facts (unit names and port numbers) and short cited
 quotes only, no copied text or images. Each rule's `source` field records
 its URL.
+
+### JSON by hand
 
 To generate the same JSON by hand (fixtures are pinned to LLVM 23, because
 the browser WASM build of llvm-mca tracks llvmorg-23.1.4 and the tests
@@ -88,8 +117,10 @@ llvm-mca.wasm, llvm-mc.js, llvm-mc.wasm, xedform.cjs, xedform.wasm,
 LLVM's LICENSE.TXT and XED's XED-LICENSE.
 It applies every `wasm/patches/*.patch` to the pinned checkout before
 configuring (skips patches already in the tree, fails when one no longer
-applies); `wasm/patches/issue-view.patch` adds llvm-mca's JSON-only
-`-issue-events` flag.
+applies). `wasm/patches/issue-view.patch` adds llvm-mca's JSON-only
+`-issue-events` flag. `wasm/patches/loop-bounds.patch` adds `-loop-bounds`: the
+dependencies, the unit sets of each use, the mispredict penalty and the reorder
+buffer size.
 Source and build trees default to `~/.cache/visualizer-wasm`; set `WORK` to
 put them elsewhere, and `NATIVE_TOOL_DIR` if llvm-tblgen is not in
 `/usr/lib/llvm-23/bin`. `wasm/test.mjs` diffs the module's JSON against the
@@ -109,7 +140,10 @@ npm test                             # node tests + playwright tests
 ```
 
 The node tests check every JSON timeline row against llvm-mca's text
-timeline output. The playwright tests drop or pick each fixture, then check
+timeline output. `test/analysis.test.mjs` checks each bound on loops with a known
+answer, and `test/perf.spec.mjs` does the tasks of a performance engineer on the
+page. Each check also runs on a copy with one planted defect and must fail there.
+The other playwright tests drop or pick each fixture, then check
 the rendered rows, cycles, tooltips, heatmap cells and table views against the JSON.
 
 ## Credit
