@@ -4,6 +4,7 @@ import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
 import { analyze, limitRows } from './analysis.js';
+import { initLayout } from './layout.js';
 import { el, modelCheck, renderHeadline, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare } from './answer.js';
 
 const file = document.getElementById('file');
@@ -192,6 +193,7 @@ function renderAnswer(model, json) {
 
 function refreshCompare() {
   document.getElementById('compare').hidden = !kept;
+  panes.draw();
   if (!kept) return;
   document.getElementById('compare-body').replaceChildren(
     ...(kept === current ? [el('p', { textContent: 'A is kept. Change the assembly or the CPU, then press Run: the result is B.' })] : renderCompare(kept, current))
@@ -200,13 +202,15 @@ function refreshCompare() {
 document.getElementById('keep').addEventListener('click', () => {
   kept = current;
   refreshCompare();
-  document.getElementById('compare').scrollIntoView({ block: 'nearest' });
+  if (docked()) panes.show('compare');
+  else document.getElementById('compare').scrollIntoView({ block: 'nearest' });
 });
 document.getElementById('unpin').addEventListener('click', () => {
   kept = null;
   refreshCompare();
 });
 
+const docked = () => dockQuery.matches;
 // The browser keeps the state of each fold that the user changed.
 const OPEN_KEY = 'simd-labs-folds';
 const flowToggle = document.getElementById('flow-toggle');
@@ -219,7 +223,8 @@ try {
 } catch {
   /* storage blocked: each panel starts as index.html says */
 }
-const isOpen = (id) => foldState[id] ?? true; // the CPU flow and its blocks
+// The CPU flow and its blocks. A pane has a tab in place of the fold.
+const isOpen = (id) => (id === 'flow' && docked()) || (foldState[id] ?? true);
 function setOpen(id, on) {
   foldState[id] = on;
   try {
@@ -234,6 +239,7 @@ function drawOpen() {
   if (isOpen('flow')) renderFlow(shownModel);
   else closeFlow();
   if (heatmapFold.open) renderHeatmap(shownModel, document.getElementById('heatmap'));
+  roomDrawn = roomNow();
 }
 function showFlowPanel() {
   const on = isOpen('flow');
@@ -247,16 +253,15 @@ flowToggle.addEventListener('click', () => {
   drawOpen();
   if (isOpen('flow')) cycleBar.scrollIntoView();
 });
-for (const d of document.querySelectorAll('details[id$="-fold"]')) {
-  const start = d.open;
-  d.open = foldState[d.id] ?? start;
+const folds = [...document.querySelectorAll('details.fold, details[id$="-fold"]')].map((d) => [d, d.open]);
+const isPane = (d) => docked() && d.classList.contains('fold');
+for (const [d, start] of folds) {
   d.addEventListener('toggle', () => {
-    if (d.open === (foldState[d.id] ?? start)) return;
+    if (isPane(d) || d.open === (foldState[d.id] ?? start)) return;
     setOpen(d.id, d.open);
     if (d === heatmapFold && d.open && shownModel) renderHeatmap(shownModel, document.getElementById('heatmap'));
   });
 }
-showFlowPanel();
 
 async function runAsm() {
   const gen = ++loadGen;
@@ -463,24 +468,41 @@ for (const stage of Object.keys(STAGES)) {
 {
   // row labels carry the same format the flow legend defines
   const item = document.createElement('span');
-  item.textContent = 'rows: iteration:mnemonic:line (iteration 0 is the first pass through the loop, line is 1-based in the editor)';
+  item.textContent = 'rows: iteration:mnemonic:line, as in the CPU flow';
   legend.append(item);
 }
 
-// A new panel width (window resize, a scrollbar showing up) redraws the flow at the current cycle.
-new ResizeObserver(() => {
-  const host = document.getElementById('flow');
-  if (!currentFlowModel || !host.clientWidth || Math.max(FLOW.W, host.clientWidth - 1) === flowLayout.W) return;
-  redrawFlow();
-}).observe(document.getElementById('flow'));
+// The charts follow the size of their panel when it is stable: a long run takes too long for each step of a drag.
+let sizeTimer = 0;
+const sizeWatch = new ResizeObserver(() => {
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(() => {
+    if (!shownModel || out.hidden || roomNow() === roomDrawn) return;
+    if (currentFlowModel) pinCycleBar(currentFlowModel);
+    repaint();
+  }, 100);
+});
+for (const id of ['timeline-panel', 'heatmap-panel', 'flow']) sizeWatch.observe(document.getElementById(id));
 
-// Redraw the charts in the new theme's colors, keeping the current cycle.
+// Redraw the charts, keeping the current cycle: the theme has other colors, or a pane has another size.
 function repaint() {
   readPalette();
-  renderTimeline(shownModel, document.getElementById('timeline'));
+  const timeline = document.getElementById('timeline');
+  renderTimeline(shownModel, timeline, [timeline.scrollLeft, timeline.scrollTop]);
   if (heatmapFold.open) renderHeatmap(shownModel, document.getElementById('heatmap'));
   if (currentFlowModel) redrawFlow();
+  roomDrawn = roomNow();
 }
+
+const panes = initLayout(() => {
+  for (const [d, start] of folds) d.open = isPane(d) || (foldState[d.id] ?? start);
+  showFlowPanel();
+  if (!shownModel) return;
+  if (!isOpen('flow')) closeFlow();
+  else if (currentFlowModel) pinCycleBar(currentFlowModel);
+  else renderFlow(shownModel);
+  repaint();
+});
 
 // Theme: the stored choice, else the system setting. The inline script in
 // index.html applies the same rule before first paint.
@@ -531,8 +553,16 @@ const rowName = (model, i) => (i === model.instructions.length ? 'total/iter' : 
 
 // Row height of the last timeline draw; the simdref column aligns to it.
 let timelineCellH = 0;
+// the width and the height that style.css leaves to the chart
+function timelineRoom() {
+  const host = document.getElementById('timeline');
+  const avail = host.clientWidth > 0 ? host.clientWidth : host.closest('.panel').clientWidth - 34; // panel: 16px padding and 1px border each side; reads 0 while the panel is unshown
+  return [avail, parseFloat(getComputedStyle(host).maxHeight)];
+}
+let roomDrawn = ''; // the room of the charts at the last draw
+const roomNow = () => [...timelineRoom(), ...['heatmap', 'flow'].map((id) => document.getElementById(id).clientWidth)].join();
 
-function renderTimeline(model, host) {
+function renderTimeline(model, host, scroll = [0, 0]) {
   host.textContent = '';
   const stats = document.getElementById('run-stats');
   stats.hidden = false;
@@ -551,16 +581,11 @@ function renderTimeline(model, host) {
   // Fit the run to the box; cell stays between the 12px label's floor and the
   // full 14px column. A run that cannot fit even at the floor keeps a wider
   // slab, so its box gets real overflow to scroll (its old behavior).
-  const avail = host.clientWidth > 0 ? host.clientWidth : host.closest('.panel').clientWidth - 34; // panel: 16px padding and 1px border each side; reads 0 while the panel is unshown
+  const [avail, cap] = timelineRoom();
   const fit = avail > 0 ? Math.floor((avail - LEFT - 30) / (lastTick + 2)) : CELL;
   let cell = Math.max(CELL_MIN, Math.min(CELL, fit));
   if (fit > CELL_MIN && cell * (lastTick + 2) + LEFT + 30 > avail - 2) cell -= 1; // exact fits leave the right edge flush across scrollbars and platforms
   if (fit < CELL_MIN) cell = CELL + 2; // a slab wider than any box: the run needs real overflow to scroll
-  // Rows fit the box the CSS cap actually yields (the same min() the
-  // stylesheet applies): 760px side by side holds the znver4 run's 60 rows
-  // at the 12px floor (740px), and the svg stays under the classic vertical
-  // scrollbar's trigger; stacked keeps the 520px cap and scrolls with the cue.
-  const cap = matchMedia('(min-width: 1400px)').matches ? Math.min(757, innerHeight - 140) : 520;
   const cellH = Math.max(CELL_MIN, Math.min(CELL, Math.floor((cap - TOP - 4) / model.rows.length)));
   const w = lastTick * cell;
   const h = model.rows.length * cellH;
@@ -620,10 +645,12 @@ function renderTimeline(model, host) {
   drawChain(model, root, cell, cellH);
   timelineCell = cell;
   host.appendChild(root);
+  host.scrollTo(...scroll);
   timelineCellH = cellH;
   renderWaitCol(model, cellH);
   renderBusy(model);
   updateScrollCue(host);
+  notice.textContent = noticeBase;
   // rows past the box's height need a scroll; the note names the range in view
   if (host.scrollHeight > host.clientHeight + 1 && model.rows.length) {
     const r = host.getBoundingClientRect();
@@ -922,7 +949,7 @@ function onFlowFold(e) {
 for (const type of ['click', 'keydown']) document.getElementById('flow').addEventListener(type, onFlowFold);
 
 // Mirror of the status text setFlowCycle writes; walking the run with this
-// finds the tallest line #flow-status must hold (see flowStatusHeight).
+// finds the tallest line #flow-status must hold (see pinCycleBar).
 function statusText(model, cycle, tokens) {
   const counts = { dispatch: 0, waiting: 0, execute: 0, retire: 0 };
   const busy = {};
@@ -944,19 +971,18 @@ function statusText(model, cycle, tokens) {
 
 // Wrapped height #flow-status needs at this width for the run's longest
 // status, measured once so the cycle bar keeps a fixed height while stepping.
-function flowStatusHeight(model, statusEl) {
-  statusEl.style.minHeight = ''; // clear any previous run's pin so scrollHeight is live
-  statusEl.textContent = '';
-  const bar = statusEl.closest('.cycle-bar');
+function pinCycleBar(model) {
+  const statusEl = document.getElementById('flow-status');
+  cycleBar.style.minHeight = ''; // clear the old pin so the height is live
   let max = 0;
   for (let c = 0; c <= model.cycleIndex.maxCycle; c++) {
     statusEl.textContent = statusText(model, c, tokenPositionsAt(model, c));
     // pin the whole bar: fractional line-layout lets scrollHeight tick up by
     // 1px between cycles even when every child box stays the same
-    max = Math.max(max, Math.ceil(bar.getBoundingClientRect().height));
+    max = Math.max(max, Math.ceil(cycleBar.getBoundingClientRect().height));
   }
   statusEl.textContent = '';
-  return max;
+  cycleBar.style.minHeight = `${max}px`;
 }
 
 function maxOccupancy(model) {
@@ -1031,7 +1057,7 @@ function renderFlow(model) {
   drawFlowBlocks(model);
   // Pin the cycle bar to the tallest status of the run, so status wraps in a
   // fixed height and the panels below never move while stepping.
-  status.closest('.cycle-bar').style.minHeight = `${flowStatusHeight(model, status)}px`;
+  pinCycleBar(model);
   slider.oninput = () => setFlowCycle(model, +slider.value); // assigned, not added: each run would stack a listener on the old model
   play.onclick = toggleFlowPlay;
   step.onclick = () => {
@@ -1238,10 +1264,9 @@ function setFlowCycle(model, cycle, motion = null) {
       // cursor's own scroll is not cancelled mid-animation
       if (rowTop < barBottom) box.scrollTop = Math.min(box.scrollTop + barBottom - rowTop, box.scrollHeight - box.clientHeight);
     };
-    if (x < box.scrollLeft || x > box.scrollLeft + box.clientWidth) {
-      box.scrollLeft = x - box.clientWidth / 2;
-      requestAnimationFrame(unstick);
-    } else unstick();
+    const away = x < box.scrollLeft || x > box.scrollLeft + box.clientWidth;
+    if (away) box.scrollLeft = x - box.clientWidth / 2;
+    if (!docked()) away ? requestAnimationFrame(unstick) : unstick(); // docked, the bar is below the panes
   }
   const tg = document.querySelector('#flow svg .flow-tokens');
   tg.textContent = ''; // only tokens change per cycle; the boxes stay as drawFlowBlocks placed them

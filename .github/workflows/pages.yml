@@ -57,7 +57,7 @@ jobs:
         run: sh test/gen-fixtures.sh && git diff --exit-code test/fixtures
 
       - name: node tests
-        run: node --test test/model.test.mjs test/analysis.test.mjs
+        run: node --test test/model.test.mjs test/analysis.test.mjs test/layout.test.mjs
 
       - name: corpus tests
         run: node --test test/corpus.test.mjs

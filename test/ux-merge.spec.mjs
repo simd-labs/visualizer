@@ -1,6 +1,5 @@
-// UX merge: opening the CPU flow parks the sticky cycle bar under the header
-// and starts the flow on the same screen; stacked, the bar stays on screen with the
-// timeline in view.
+// UX merge: the cycle bar is below the panes, on the same screen as the flow;
+// stacked, the bar stays on screen with the timeline in view.
 import { test, expect } from '@playwright/test';
 import { EXAMPLES } from '../src/examples.js';
 
@@ -19,25 +18,25 @@ async function runExample(page, cpu = 'znver4') {
   });
 }
 
-// Opened, the cycle bar sits under the header and the flow panel starts on
-// the same screen.
-for (const [w, h] of [[1920, 1080], [1600, 900]]) {
-  test(`opened at ${w}x${h} the bar parks under the header, the flow starts on screen`, async ({ page }) => {
-    await page.setViewportSize({ width: w, height: h });
-    await runExample(page);
-    for (let i = 0; i < 2; i++) await page.locator('#flow-toggle').click(); // close, then open
-    const m = await page.evaluate(() => {
-      const bar = document.querySelector('.cycle-bar').getBoundingClientRect();
-      const flow = document.getElementById('flow').closest('.panel').getBoundingClientRect();
-      const svg = document.querySelector('#flow svg').getBoundingClientRect();
-      return { barTop: Math.round(bar.top), flowPanelTop: Math.round(flow.top), svgTop: Math.round(svg.top) };
+test.describe('the first layout', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  for (const [w, h] of [[1920, 1080], [1600, 900]]) {
+    test(`${w}x${h}: the bar is below the panes, and the flow starts at the top`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await runExample(page);
+      await page.locator('#tab-flow-panel').click();
+      const m = await page.evaluate(() => {
+        const bar = document.querySelector('.cycle-bar').getBoundingClientRect();
+        const flow = document.getElementById('flow').closest('.panel').getBoundingClientRect();
+        const svg = document.querySelector('#flow svg').getBoundingClientRect();
+        return { barTop: bar.top, barBottom: bar.bottom, flowPanelBottom: flow.bottom, svgTop: svg.top };
+      });
+      expect(m.barTop, 'bar below the panes').toBeGreaterThanOrEqual(m.flowPanelBottom);
+      expect(m.barBottom, 'bar on screen').toBeLessThanOrEqual(h);
+      expect(m.svgTop, 'top of the diagram').toBeLessThanOrEqual(150);
     });
-    expect(m.barTop, `bar top at ${w}x${h}`).toBeLessThanOrEqual(150);
-    expect(m.barTop, `bar under the header at ${w}x${h}`).toBeGreaterThanOrEqual(47);
-    expect(m.flowPanelTop, `flow panel top at ${w}x${h}`).toBeLessThanOrEqual(260);
-    expect(m.svgTop, `flow diagram visible on the first screen ${w}x${h}`).toBeLessThanOrEqual(h - 100);
-  });
-}
+  }
+});
 
 // Stacked check: no lifted gap below the bar (the bar's sticky slot sits
 // right in #out's flow), the slider row stays on screen with the timeline

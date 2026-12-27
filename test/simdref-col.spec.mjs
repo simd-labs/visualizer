@@ -59,6 +59,7 @@ test('hovering a cut-off simdref cell exposes its full value', async ({ page }) 
     c.textContent = v;
     c.setAttribute('title', v);
   }, full);
+  await page.locator('#tab-timeline-panel').click();
   const cell = page.locator('#simdref-col .simdref-val').first();
   await cell.hover();
   const hit = await page.evaluate((v) => {
@@ -93,6 +94,7 @@ test('the timeline row hover is not blocked by the simdref column', async ({ pag
       { timeout: 120000 }
     )
     .toBe(true);
+  await page.locator('#tab-timeline-panel').click();
   const row = page.locator('#timeline svg text.row').first();
   await row.hover();
   await expect(page.locator('#asm-gutter .hl')).toHaveCount(1);

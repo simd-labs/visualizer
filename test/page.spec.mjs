@@ -164,6 +164,7 @@ for (const via of ['drop', 'picker']) {
     });
 
     test(`${name} (${via}): heatmap headers, cells, and table match the JSON`, async ({ page }) => {
+      await page.setViewportSize({ width: 1400, height: 900 }); // room for the full column width
       const errors = await open(page, via, `${name}.json`);
       await expect(page.locator('#out')).toBeVisible();
       const j = fixture(name);
@@ -1288,7 +1289,7 @@ const FLOW_RUNS = [
   ['example', 'znver4'],
 ];
 
-test('1400px: every flow diagram fits its panel with no inner scrollbar and nothing clipped', async ({ page }) => {
+test('1400px: every flow diagram has the width of its pane, and nothing is clipped', async ({ page }) => {
   test.setTimeout(180000); // five llvm-mca runs
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto('/');
@@ -1300,13 +1301,13 @@ test('1400px: every flow diagram fits its panel with no inner scrollbar and noth
       const panel = flow.closest('.panel').getBoundingClientRect();
       const box = svgEl.getBoundingClientRect();
       const out = [];
-      // no box between the SVG and the page may scroll or clip
+      // no box between the SVG and the page may clip, and only the pane scrolls, downwards
       for (let el = svgEl.parentElement; el && el !== document.body; el = el.parentElement) {
         const cs = getComputedStyle(el);
-        if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) out.push(`${el.id || el.className} overflows`);
-        if (/auto|scroll|hidden|clip/.test(cs.overflowX + cs.overflowY) && el !== document.documentElement) out.push(`${el.id || el.className} clips (${cs.overflowX} ${cs.overflowY})`);
+        if ((!el.dataset.pane && el.scrollHeight > el.clientHeight + 1) || el.scrollWidth > el.clientWidth + 1) out.push(`${el.id || el.className} overflows`);
+        if (/auto|scroll|hidden|clip/.test(cs.overflowX + cs.overflowY) && !el.dataset.pane) out.push(`${el.id || el.className} clips (${cs.overflowX} ${cs.overflowY})`);
       }
-      if (box.left < panel.left || box.right > panel.right + 0.5 || box.bottom > panel.bottom + 0.5) out.push('svg leaves its panel');
+      if (box.left < panel.left || box.right > panel.right + 0.5 || box.bottom > panel.top + flow.closest('.panel').scrollHeight + 0.5) out.push('svg leaves its panel');
       if (box.height > innerHeight) out.push(`svg is ${box.height}px tall, taller than the window`);
       // every drawn element sits inside the SVG's box
       for (const el of svgEl.querySelectorAll('rect, text')) {
@@ -1321,11 +1322,10 @@ test('1400px: every flow diagram fits its panel with no inner scrollbar and noth
 });
 
 test('flow diagram: the wheel over it scrolls the page', async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto('/');
   await runFixtureLoop(page, 'example', 'znver4');
   const box = await page.locator('#flow svg').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, Math.min(box.y + 40, 880));
+  await page.mouse.move(box.x + box.width / 2, Math.min(box.y + 40, 700));
   const before = await page.evaluate(() => scrollY);
   await page.mouse.wheel(0, 300);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before);

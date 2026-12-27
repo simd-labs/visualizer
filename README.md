@@ -52,12 +52,27 @@ names a value only when the result changes by 10% or more. A chain through a zer
 such as `vxorps %xmm0, %xmm0, %xmm0` can be in the model only: then the page says that
 the hardware does not have this limit.
 
+### Layout
+
+In a window of 1000 x 480 px or more, each part of the page is a pane with its own scroll.
+The page starts with the assembly beside one result, and the other results are tabs:
+
+- Drag the bar between two panes to set their sizes.
+- Drag a tab to a side of a pane to split it, to the middle to add a tab, or to the edge
+  of the window to get the full side. `Escape` stops the drag.
+- `⋯` moves the pane without a drag. The other two buttons maximize and close it.
+- `Panes` opens and closes each pane. The heatmap, the comparison with simdref and the data
+  tables start closed. `Reset the layout` brings back the first layout.
+
+The arrow keys move a bar or change the tab that has the focus. The browser keeps the
+layout. A smaller window has one column.
+
 ### CPU flow
 
-Each panel folds to its heading, and so do the waiting, retire, integer, FP/vector and
-memory blocks of the diagram. A folded block shows the number of its instructions. The
-busy share of each unit, the comparison with simdref, the heatmap and the "Data
-tables" start closed. The browser keeps each fold, but not the "Data tables".
+The waiting, retire, integer, FP/vector and memory blocks of the diagram fold. A folded
+block shows the number of its instructions. In one column, each panel folds to its
+heading too, and the comparison with simdref, the heatmap and the "Data tables" start
+closed. The browser keeps each fold.
 
 The CPU flow diagram shows the dispatch, scheduler-waiting,
 scheduler-ready, execution-unit and retire blocks, with one box per real unit

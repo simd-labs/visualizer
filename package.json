@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/model.test.mjs test/analysis.test.mjs && playwright test",
+    "test": "node --test test/model.test.mjs test/analysis.test.mjs test/layout.test.mjs && playwright test",
     "test:mc": "node --test test/mc.test.mjs",
     "test:xed": "node --test test/xedform.test.mjs"
   },

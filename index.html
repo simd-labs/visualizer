@@ -11,6 +11,9 @@
       try { t = localStorage.getItem('simd-labs-theme'); } catch (e) { /* storage blocked */ }
       if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
+      // A wide window shows panes; src/layout.js follows this query.
+      window.dockQuery = matchMedia('(min-width: 1000px) and (min-height: 480px)');
+      document.documentElement.classList.toggle('docked', window.dockQuery.matches);
     })();
   </script>
   <link rel="stylesheet" href="style.css">
@@ -24,6 +27,10 @@
         <input type="file" id="file" class="vh" accept=".json,.s,.S,.asm,application/json">
         Open asm or JSON
       </label>
+      <button id="layout-toggle" class="btn" type="button" popovertarget="layout-menu">Panes</button>
+      <div id="layout-menu" class="menu" popover aria-label="Panes">
+        <button id="layout-reset" class="btn" type="button">Reset the layout</button>
+      </div>
       <button id="theme-toggle" class="icon-btn" type="button" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">
         <svg class="icon-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M3.05 12.95l1.41-1.41M11.54 4.46l1.41-1.41"/></svg>
         <svg class="icon-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 8.5a5.5 5.5 0 01-7.5 2A5.5 5.5 0 018.5 2a4 4 0 005 6.5z"/></svg>
@@ -31,7 +38,8 @@
     </div>
   </header>
 
-  <section id="run-form" class="input-bar" aria-label="Input">
+  <div id="dock">
+  <section id="run-form" class="input-bar" aria-label="Input" data-pane="Assembly">
     <div class="asm-col" id="asm-col">
       <label for="asm">Assembly</label>
       <div class="asm-wrap" id="asm-wrap">
@@ -52,12 +60,12 @@
     <p id="empty" class="panel"><span id="empty-label">Paste an assembly loop and press Run, or drop a .s or llvm-mca JSON file on the page.</span> <button id="example" class="btn" type="button">Run an example loop</button></p>
 
     <main id="out" hidden>
-      <section id="compare" class="panel" aria-labelledby="h-compare" hidden>
+      <section id="compare" class="panel" data-pane="A and B" aria-labelledby="h-compare" hidden>
         <h2 id="h-compare">A and B</h2>
         <div id="compare-body"></div>
         <button id="unpin" class="btn" type="button">Remove A</button>
       </section>
-      <section id="answer" class="panel" aria-labelledby="h-answer">
+      <section id="answer" class="panel" data-pane="What limits the loop" aria-labelledby="h-answer">
         <h2 id="h-answer">What limits the loop</h2>
         <div class="answer-top">
           <div id="headline" role="status"></div>
@@ -80,7 +88,7 @@
         <output id="flow-cycle-value" for="flow-cycle"></output>
         <p id="flow-status" role="status" aria-live="polite"></p>
       </div>
-      <section id="flow-panel" class="panel" aria-labelledby="h-flow">
+      <section id="flow-panel" class="panel" data-pane="CPU flow" aria-labelledby="h-flow">
         <p id="flow-notice" hidden></p>
         <div id="flow"></div>
         <details id="flow-legend-fold" open>
@@ -88,14 +96,14 @@
         <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>token: an instruction in flight, in the block it is in, labelled iteration:mnemonic:line (iteration 0 is the first pass through the loop, line is 1-based in the editor)</span><span><i class="swatch-latency"></i>executing (latency): unit hold ended, result not ready yet</span><span><i class="swatch-progress"></i>the part of the latency that is over</span><span><i class="swatch-result"></i>the result that ends the wait of an instruction</span><span id="flow-chain-key" hidden><span class="swatch-chain"></span>the same, on the chain that limits the loop</span><span><i class="swatch-shared"></i>shared hold: the token's tag on every other unit it holds this cycle</span></p>
         </details>
       </section>
-      <section class="panel" aria-labelledby="h-instructions">
-        <details id="instructions-fold" open>
+      <section id="instructions-panel" class="panel" data-pane="Instructions" aria-labelledby="h-instructions">
+        <details id="instructions-fold" class="fold" open>
           <summary><h2 id="h-instructions">Instructions</h2></summary>
           <div id="instructions" class="scroll"></div>
         </details>
       </section>
-      <section class="panel" aria-labelledby="h-timeline">
-        <details id="timeline-fold" open>
+      <section id="timeline-panel" class="panel" data-pane="Timeline" aria-labelledby="h-timeline">
+        <details id="timeline-fold" class="fold" open>
         <summary><h2 id="h-timeline">Timeline</h2></summary>
         <div id="timeline-head">
           <p id="notice" hidden></p>
@@ -110,27 +118,27 @@
         </details>
         </details>
       </section>
-      <section id="scope" class="panel" aria-labelledby="h-scope">
-        <details id="scope-fold" open>
+      <section id="scope" class="panel" data-pane="Not in the model" aria-labelledby="h-scope">
+        <details id="scope-fold" class="fold" open>
           <summary><h2 id="h-scope">Not in the model, and what to measure next</h2></summary>
           <div id="scope-body"></div>
         </details>
       </section>
-      <section class="panel" aria-labelledby="h-validation">
-        <details id="validation-fold">
+      <section id="validation-panel" class="panel" data-pane="llvm-mca versus simdref" aria-labelledby="h-validation">
+        <details id="validation-fold" class="fold">
           <summary><h2 id="h-validation">llvm-mca versus simdref</h2></summary>
           <p id="validation-summary"></p>
           <div id="validation-table" class="scroll"></div>
         </details>
       </section>
-      <section class="panel" aria-labelledby="h-heatmap">
-        <details id="heatmap-fold">
+      <section id="heatmap-panel" class="panel" data-pane="Resource pressure" aria-labelledby="h-heatmap">
+        <details id="heatmap-fold" class="fold">
           <summary><h2 id="h-heatmap">Resource pressure per iteration</h2></summary>
           <div class="scroll-wrap"><div id="heatmap" class="scroll"></div><span class="scroll-hint" hidden>scroll</span></div>
         </details>
       </section>
-      <details class="panel">
-        <summary>Data tables: the charts as text</summary>
+      <details id="tables-panel" class="panel fold" data-pane="Data tables" aria-labelledby="h-tables">
+        <summary id="h-tables">Data tables: the charts as text</summary>
         <h3>Timeline</h3>
         <div id="timeline-table" class="scroll"></div>
         <h3>Resource pressure per iteration</h3>
@@ -144,6 +152,8 @@
       llvm-mca is part of the LLVM project, licensed under
       <a href="wasm/dist/LICENSE.TXT">Apache-2.0 WITH LLVM-exception</a>.
     </footer>
+  </div>
+  <div id="dock-bars"></div>
   </div>
   <script type="module" src="src/render.js"></script>
 </body>

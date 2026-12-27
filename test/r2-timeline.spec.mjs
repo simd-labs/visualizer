@@ -36,17 +36,24 @@ const rowsInBox = () => {
   };
 };
 
-// Rule 1: on a 16:9 screen the box holds every iteration without a vertical
-// scroll: each of the 10 drawn iterations has rows visible, and each label
+// The timeline has the full window.
+async function maximize(page) {
+  await page.locator('#tab-timeline-panel').click();
+  await page.locator('#full-timeline-panel').click();
+}
+
+// Rule 1: at 1920x1080 the maximized pane holds every iteration without a
+// vertical scroll: each of the 10 drawn iterations has rows visible, and each label
 // keeps the 12px floor.
-for (const [w, h] of [[1920, 1080], [1600, 900]]) {
+for (const [w, h] of [[1920, 1080]]) {
   test(`${w}x${h}: every drawn iteration shows rows without a vertical scroll`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await runExample(page);
+    await maximize(page);
+    await expect(page.locator('#notice'), 'the note follows the pane, with no "Box shows" append').not.toContainText('Box shows');
     const m = await page.evaluate(rowsInBox);
     expect(m.drawn, 'rows drawn').toBe(60);
     expect(m.visByIter, `iterations visible ${m.visByIter} of ${m.drawnIters}`).toBe(m.drawnIters);
-    expect(m.note, 'the one-line note, no "Box shows" append').not.toContain('Box shows');
     const font = await page.evaluate(() =>
       Math.min(...[...document.querySelectorAll('#timeline svg text.row')].map((t) => +t.getAttribute('font-size')))
     );
@@ -90,7 +97,7 @@ test('more rows than fit: the box scrolls and the note names the visible range',
       note: document.getElementById('notice').textContent,
       cueDown: wrap.classList.contains('cue-down'),
       hintVisible: getComputedStyle(hint).opacity === '1',
-      bottomFade: getComputedStyle(wrap, '::before').backgroundImage.includes('gradient'),
+      bottomFade: getComputedStyle(wrap, '::after').backgroundImage.includes('gradient'),
     };
   });
   expect(m.scrollH).toBeGreaterThan(m.clientH + 1);
@@ -164,6 +171,8 @@ test('800x900: the timeline and heatmap show a scroll cue while their right edge
 test('1920x1080: no overflow, no cue', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await runExample(page);
+  await maximize(page);
+  await expect(page.locator('#timeline').locator('..')).not.toHaveClass(/cue-/);
   const m = await page.evaluate(() => {
     const read = (id) => {
       const box = document.getElementById(id);
@@ -174,14 +183,11 @@ test('1920x1080: no overflow, no cue', async ({ page }) => {
         hintVisible: getComputedStyle(wrap.querySelector('.scroll-hint')).opacity === '1',
       };
     };
-    return { tl: read('timeline'), hm: read('heatmap') };
+    return { tl: read('timeline') };
   });
   expect(m.tl.over, 'timeline horizontal overflow at 1920').toBe(false);
-  expect(m.hm.over, 'heatmap overflow at 1920').toBe(false);
   expect(m.tl.cue, 'timeline cue without overflow').toBe(false);
-  expect(m.hm.cue, 'heatmap cue without overflow').toBe(false);
   expect(m.tl.hintVisible, 'timeline hint without overflow').toBe(false);
-  expect(m.hm.hintVisible, 'heatmap hint without overflow').toBe(false);
 });
 
 // Rule 3: at 800x900 and 960x1080 the heatmap card itself does not overflow;

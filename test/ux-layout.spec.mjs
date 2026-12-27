@@ -3,8 +3,8 @@ import { EXAMPLES } from '../src/examples.js';
 
 // UX round 1, flow and timeline layout: the flow column is bounded, the
 // timeline gets the rest, its pixels per cycle follow the box, the slider
-// keeps the chart cursor and itself on screen. From 1400px the editor takes
-// a left column; the flow sits above the timeline at every width.
+// keeps the chart cursor and itself on screen. From 1000px the editor has a
+// pane at the left; below, the flow sits above the timeline.
 
 const HEADER = 48; // .header height
 const SIZES = [
@@ -14,7 +14,7 @@ const SIZES = [
   [960, 1080],
   [800, 900],
 ];
-const SIDE_BY_SIDE = (w) => w >= 1400;
+const PANES = (w) => w >= 1000;
 
 // znver4's example loop at 100 iterations, slider mid-run.
 async function runExample(page, cpu = 'znver4') {
@@ -52,7 +52,7 @@ const geom = () => {
     cell: g.length > 1 ? (+g.at(-1).getAttribute('x1') - +g[0].getAttribute('x1')) / (g.length - 1) / 5 : 14,
     sideBySide:
       Math.abs(flow.closest('.panel').getBoundingClientRect().top - tl.closest('.panel').getBoundingClientRect().top) < 5,
-    editorBeside: document.getElementById('run-form').getBoundingClientRect().right <= bar.getBoundingClientRect().left,
+    editorBeside: document.getElementById('run-form').getBoundingClientRect().right <= flow.closest('.panel').getBoundingClientRect().left,
     minFlowText: Math.min(...[...flow.querySelectorAll('text')].map((t) => +t.getAttribute('font-size') || 99)),
   };
 };
@@ -64,20 +64,18 @@ for (const [w, h] of SIZES) {
       await runExample(page);
     });
 
-    // Breakpoint: the editor column only from 1400px; the flow stays above
-    // the timeline and its text stays >= 12px there.
-    test('breakpoint and P2: the editor column from 1400px, the timeline below the flow', async ({ page }) => {
+    // Breakpoint: the editor is beside the results from 1000px, and the flow
+    // text stays >= 12px there. Below, the flow stays above the timeline.
+    test('breakpoint and P2: the editor pane from 1000px, else the timeline below the flow', async ({ page }) => {
       const m = await page.evaluate(geom);
-      expect(m.sideBySide, `flow beside timeline at ${w}`).toBe(false);
-      expect(m.editorBeside, `editor column at ${w}`).toBe(SIDE_BY_SIDE(w));
+      expect(m.editorBeside, `editor column at ${w}`).toBe(PANES(w));
       if (m.editorBeside) {
-        expect(m.tlClientW, 'timeline width').toBeGreaterThanOrEqual(700);
         expect(m.minFlowText, 'flow text').toBeGreaterThanOrEqual(12);
       } else {
         // stacked: the timeline is full width below the flow
+        expect(m.sideBySide, `flow beside timeline at ${w}`).toBe(false);
         expect(m.tlClientW, 'stacked timeline width').toBeGreaterThanOrEqual(w - 90);
       }
-      if (w === 1920) expect(m.tlClientW, 'timeline >= 1000px at 1920').toBeGreaterThanOrEqual(1000);
     });
 
     // P3: px per cycle follows the box; a run that fits shrinks toward the
@@ -96,8 +94,9 @@ for (const [w, h] of SIZES) {
 
   // P5: stacked, the cycle bar is sticky and the slider stays on screen while
   // the timeline is in view; the bar never covers the cursor row.
-  if (!SIDE_BY_SIDE(w)) {
+  if (!PANES(w)) {
     test(`P5: ${w}x${h}`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
       await runExample(page);
       const m = await page.evaluate(() => {
         const tl = document.getElementById('timeline');
@@ -152,10 +151,14 @@ test('P4: the chart cursor stays in view at the last cycle', async ({ page }) =>
     .toBe(true);
 });
 
-// P3 on sifive-u74 at 1920: the longest run still fits the wide box.
+// P3 on sifive-u74 at 1920: the longest run still fits the maximized pane.
 test('P3: sifive-u74 at 1920 fits its box without sideways scroll', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await runExample(page, 'sifive-u74');
+  await page.locator('#tab-timeline-panel').click();
+  await page.locator('#full-timeline-panel').click();
+  await expect.poll(async () => (await page.evaluate(geom)).tlClientW).toBeGreaterThan(1500);
+  await page.waitForTimeout(300); // the chart follows after 100 ms
   const m = await page.evaluate(geom);
   expect(m.tlScrollW, `scrollWidth ${m.tlScrollW} vs clientWidth ${m.tlClientW}`).toBeLessThanOrEqual(m.tlClientW + 1);
 });

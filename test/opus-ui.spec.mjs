@@ -78,7 +78,7 @@ for (const cpu of CPUs) {
 }
 
 // M3: the editor stays open after Run, and the results fit the screen. From
-// 1400px the editor and run controls take a left column; below, they sit
+// 1000px the editor and run controls have a pane at the left; below, they sit
 // above the results and the sticky cycle bar stays on screen while scrolling.
 test.describe('M3 editor and screen fit', () => {
   const runAt = async (page, w, h) => {
@@ -102,9 +102,11 @@ test.describe('M3 editor and screen fit', () => {
   });
 
   for (const [w, h] of [[1920, 1080], [1600, 900]]) {
-    test(`${w}x${h}: opening the flow puts the cycle bar and the whole flow diagram on one screen`, async ({ page }) => {
+    test(`${w}x${h}: the maximized flow has the cycle bar and the whole diagram on one screen`, async ({ page }) => {
       await runAt(page, w, h);
-      for (let i = 0; i < 2; i++) await page.locator('#flow-toggle').click(); // close, then open
+      await page.locator('#full-flow-panel').click();
+      // the flow draws again 100 ms after its pane has another size
+      await expect.poll(async () => (await rect(page, '#flow svg')).bottom).toBeLessThanOrEqual(h);
       for (const sel of ['.cycle-bar', '#flow svg']) {
         const r = await rect(page, sel);
         expect(r.top, `${sel} top`).toBeGreaterThanOrEqual(0);

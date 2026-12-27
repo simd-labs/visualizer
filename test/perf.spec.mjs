@@ -1,4 +1,4 @@
-// The eight tasks of a performance engineer, each from a new visit to the end
+// The tasks of a performance engineer, each from a new visit to the end
 // state. Each task runs twice: on the page, where it must pass, and on a copy
 // of the page with one planted defect, where it must fail.
 import { test, expect } from '@playwright/test';
@@ -56,8 +56,29 @@ async function run(page, asm, cpu = 'znver4') {
   await page.locator('#run').click();
   await ran(page);
 }
-const text = async (page, sel) => (await page.locator(sel).innerText()).split('\n').join(' ');
-const cells = (page, sel) => page.locator(sel).evaluate((t) => [...t.rows].map((r) => [...r.cells].map((c) => c.innerText.trim())));
+// brings the pane of an element to the front
+async function front(page, sel) {
+  const id = await page.locator(sel).first().evaluate((e) => e.closest('[data-pane]').id);
+  await page.locator(`#tab-${id}`).click();
+}
+// the player comes with the CPU flow and takes some height, so the charts are drawn again
+async function flowInFront(page) {
+  await page.locator('#flow svg').evaluate((e) => (e.dataset.old = 1));
+  await front(page, '#flow');
+  await expect(page.locator('#flow svg[data-old]')).toHaveCount(0);
+}
+async function press(page, sel) {
+  await front(page, sel);
+  await page.locator(sel).click();
+}
+async function text(page, sel) {
+  await front(page, sel);
+  return (await page.locator(sel).innerText()).split('\n').join(' ');
+}
+async function cells(page, sel) {
+  await front(page, sel);
+  return page.locator(sel).evaluate((t) => [...t.rows].map((r) => [...r.cells].map((c) => c.innerText.trim())));
+}
 // the row of a table whose first cell starts with a name
 const row = async (page, sel, name) => (await cells(page, sel)).find((r) => r[0].startsWith(name)) ?? [];
 const atCycle = (page, cycle) => page.locator('#flow-cycle').fill(String(cycle));
@@ -65,7 +86,19 @@ const atCycle = (page, cycle) => page.locator('#flow-cycle').fill(String(cycle))
 const tokens = (page) => page.locator('.flow-token').evaluateAll((l) => Object.fromEntries(l.map((g) => { const r = g.querySelector('rect').getBoundingClientRect(); return [g.querySelector('text').textContent, [r.x, r.y]]; })));
 // holds each animation of the flow at a time, or ends it
 const freeze = (page, time) => page.evaluate((t) => { for (const a of document.querySelector('#flow').getAnimations({ subtree: true })) { if (t === 'end') a.finish(); else { a.pause(); a.currentTime = t; } } }, time);
-const onScreen = (page, sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+const place = (page, sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, w: r.width, h: r.height }; });
+// drags the tab of a pane to a point of the window
+async function dragTab(page, id, x, y, end = () => page.mouse.up()) {
+  await page.locator(`#tab-${id}`).hover();
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 4 });
+  await end();
+}
+// the panes in view and their places
+const inView = (page) => page.locator('[data-pane]').evaluateAll((l) => Object.fromEntries(l.filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => { const r = e.getBoundingClientRect(); return [e.id, [r.x, r.y, r.right, r.bottom].map(Math.round)]; })));
+const order = (page) => page.locator('#out > :not(.pane-frame)').evaluateAll((l) => l.map((e) => e.id));
+const usual = ['compare', 'answer', 'cycle-bar', 'flow-panel', 'instructions-panel', 'timeline-panel', 'scope', 'validation-panel', 'heatmap-panel', 'tables-panel'];
+const onScreen = (page, sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); const p = (e.closest('.docked [data-pane]') ?? document.documentElement).getBoundingClientRect(); return r.top >= Math.max(0, p.top) && r.bottom <= Math.min(innerHeight, p.bottom); });
 
 const tasks = {
   async 'T1 what limits the loop, by how much, and why'(page) {
@@ -89,6 +122,7 @@ const tasks = {
     expect(await page.locator('#asm-gutter .is-limit').allTextContents()).toEqual(['4']);
     const rows = await cells(page, '.instructions');
     expect(rows.filter((r) => r[2]).map((r) => [r[0], r[2]])).toEqual([['Line', 'Slowest chain'], ['4', '4 cycles, YMM0 limit']]);
+    await front(page, '#chain-key');
     await expect(page.locator('#chain-key')).toBeVisible();
     // each step goes from the issue of a multiply-add, 4 cycles right, down to the next one at its issue
     const m = await page.evaluate(() => {
@@ -126,7 +160,7 @@ const tasks = {
 
   async 'T4 1 or 4 accumulators: which is faster for each element, and why'(page) {
     await run(page, oneAccumulator);
-    await page.locator('#keep').click();
+    await press(page, '#keep');
     await run(page, fourAccumulators);
     await page.getByLabel('Elements per iteration of A').fill('8');
     await page.getByLabel('Elements per iteration of B').fill('32');
@@ -141,7 +175,7 @@ const tasks = {
   async 'T5 a branch or no branch: the rate of mispredicted branches that decides'(page) {
     await run(page, withBranch, 'alderlake');
     expect(await text(page, '#scope-body')).toContain('This loop has 1 inner branch. The model runs each line in order and never mispredicts. Its table gives 14 cycles');
-    await page.locator('#keep').click();
+    await press(page, '#keep');
     await run(page, withoutBranch, 'alderlake');
     // the multiply chain needs 3 cycles, the branch version 1: a lead of 2 cycles, 2 / 14 = 14.29%
     expect(await text(page, '#compare .verdict')).toContain('A is faster: B needs 3.00 times the cycles of A for each iteration.');
@@ -150,7 +184,7 @@ const tasks = {
 
   async 'T6 the same loop on two CPUs'(page) {
     await run(page, oneAccumulator, 'znver4');
-    await page.locator('#keep').click();
+    await press(page, '#keep');
     await page.locator('#cpu').selectOption('alderlake');
     await page.locator('#run').click();
     await ran(page);
@@ -265,7 +299,7 @@ const tasks = {
 
   async 'the elements belong to one text, a new text starts with 1'(page) {
     await run(page, oneAccumulator);
-    await page.locator('#keep').click();
+    await press(page, '#keep');
     await run(page, fourAccumulators);
     await page.getByLabel('Elements per iteration of B').fill('4');
     await run(page, oneAccumulator);
@@ -274,8 +308,8 @@ const tasks = {
 
   async 'the comparison shows the code and the memory order of A and B'(page) {
     await run(page, memorySum, 'skylake');
-    await page.locator('#keep').click();
-    await page.getByLabel('Loads wait for each earlier store').check();
+    await press(page, '#keep');
+    await press(page, '#alias-field');
     await ran(page);
     expect(await row(page, '.compare', 'Code')).toEqual(['Code', 'movss (%rsi), %xmm0', 'movss (%rsi), %xmm0']);
     expect(await row(page, '.compare', 'Loads wait')).toEqual(['Loads wait for each earlier store', 'no', 'yes']);
@@ -285,7 +319,7 @@ const tasks = {
     await run(page, `${withBranch}\n  ret`, 'alderlake');
     expect(await text(page, '#scope-body')).not.toContain('This loop has 2 inner branches.');
     await run(page, withBranch, 'alderlake');
-    await page.locator('#keep').click();
+    await press(page, '#keep');
     // 4 dependent divisions: the lead is more than the 14 cycles of a mispredicted branch
     await run(page, `loop:\n${'  vdivss %xmm1, %xmm0, %xmm0\n'.repeat(4)}  decq %rcx\n  jne loop`, 'alderlake');
     expect(await text(page, '#compare-body')).toContain('A keeps its lead of 43.00 cycles, even when each inner branch mispredicts.');
@@ -295,11 +329,12 @@ const tasks = {
     await run(page, memorySum, 'skylake');
     expect(await text(page, '#headline')).toContain('1.00 cycles');
     expect(await text(page, '#scope-body')).toContain('Loads do not wait for earlier stores here.');
-    await page.getByLabel('Loads wait for each earlier store').check();
+    await press(page, '#alias-field');
     await ran(page);
     // load 5 + add 4 + store 1
     expect(await text(page, '#headline')).toContain('10.00 cycles');
     expect(await text(page, '#headline')).toContain('Limit: dependency chain.');
+    await front(page, '#scope');
     expect(await page.locator('#scope code').last().innerText()).toContain(' -noalias=false ');
   },
 
@@ -310,7 +345,7 @@ const tasks = {
     expect(head).toContain('Limit: dependency chain in the model only. This limit is not real: the hardware breaks the chain at vxorps (line 2), because the result is the same for each value of XMM0. The next bound is 1.50 cycles (dispatch). The cycles and the free capacity on this page are too high.');
     expect((await cells(page, '.bounds'))[0]).toEqual(['Dependency chain in the model only limit', '8.00', '', 'vxorps (line 2) 1 cycle, then vcvtsi2sd (line 3) 7 cycles, then the next iteration. Through XMM0.']);
     // uops.info has no Raptor Lake
-    await page.locator('#keep').click();
+    await press(page, '#keep');
     await run(page, zeroIdiom, 'raptorlake');
     expect(await text(page, '#headline')).toContain('This limit is very likely not real: the CPUs with a measured value break the chain at vxorps (line 2), because the result is the same for each value of XMM0.');
     expect(await text(page, '#compare .verdict')).toContain('The hardware very likely does not have the limit of B.');
@@ -330,6 +365,7 @@ const tasks = {
 
   async 'a step moves each token from its place in the last cycle'(page) {
     await run(page, oneAccumulator);
+    await flowInFront(page);
     await atCycle(page, 1);
     const before = await tokens(page);
     await page.locator('#flow-step').click();
@@ -344,6 +380,7 @@ const tasks = {
 
   async 'the slider and a system with reduced motion draw a cycle without motion'(page) {
     await run(page, oneAccumulator);
+    await flowInFront(page);
     const moving = () => page.evaluate(() => document.querySelector('#flow').getAnimations({ subtree: true }).length);
     await atCycle(page, 3);
     expect(await moving()).toBe(0);
@@ -359,6 +396,7 @@ const tasks = {
     await run(page, oneAccumulator);
     // a load of 7 cycles and a multiply-add of 4
     expect((await row(page, '.instructions', '4'))[4]).toBe('11');
+    await flowInFront(page);
     const seen = [];
     for (let cycle = 0; cycle < 25; cycle++) {
       await atCycle(page, cycle);
@@ -372,6 +410,7 @@ const tasks = {
 
   async 'a result goes to the instruction that waited for it, thick on the limiting chain'(page) {
     await run(page, oneAccumulator);
+    await flowInFront(page);
     // rows of 5 instructions: 1 is the multiply-add of iteration 0, 6 the one of iteration 1
     const chain = page.locator('.flow-result[data-from="1"][data-to="6"]');
     let cycle = 0;
@@ -393,6 +432,7 @@ const tasks = {
 
   async 'a block of the CPU flow folds to its name and the number of its instructions'(page) {
     await run(page, oneAccumulator);
+    await flowInFront(page);
     await atCycle(page, 8);
     const all = await page.locator('.flow-token').count();
     for (const id of ['waiting', 'int', 'vec', 'mem', 'retire']) {
@@ -412,6 +452,268 @@ const tasks = {
     }
   },
 };
+
+const wide = { width: 1600, height: 900 };
+// stores a layout with more panes in view than the first one has
+async function arrange(page, size = wide) {
+  const group = (share, ...tabs) => ({ size: share, tabs, active: tabs[0] });
+  const results = { dir: 'col', size: 33, kids: [group(60, 'answer', 'compare', 'instructions-panel', 'scope'), group(40, 'timeline-panel', 'heatmap-panel', 'validation-panel', 'tables-panel')] };
+  const tree = { dir: 'row', size: 1, kids: [group(20, 'run-form'), results, group(47, 'flow-panel')] };
+  await page.setViewportSize(size);
+  await page.evaluate((v) => localStorage.setItem('simd-labs-dock', v), JSON.stringify({ tree, closed: [] }));
+  await page.reload();
+}
+Object.assign(tasks, {
+  async 'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline'(page) {
+    const tabs = () => page.locator('.tab').allTextContents();
+    const first = ['Assembly', 'What limits the loop', 'CPU flow', 'Timeline', 'Instructions', 'Not in the model'];
+    expect(await tabs()).toEqual(first);
+    await expect(page.locator('#cycle-bar')).toBeHidden();
+    await run(page, oneAccumulator);
+    expect(Object.keys(await inView(page))).toEqual(['run-form', 'answer']);
+    for (const [id, player] of [['flow-panel', true], ['instructions-panel', false], ['timeline-panel', true], ['answer', false]]) {
+      await page.locator(`#tab-${id}`).click();
+      expect(Object.keys(await inView(page))).toEqual(['run-form', id]);
+      await expect(page.locator('#cycle-bar')).toBeVisible({ visible: player });
+    }
+    // a pane that the user opens stays open
+    await page.locator('#layout-toggle').click();
+    await page.getByRole('checkbox', { name: 'Resource pressure' }).click();
+    await page.reload();
+    expect(await tabs()).toEqual([...first, 'Resource pressure']);
+  },
+
+  async 'panes: the editor and each other pane scroll alone, and the page does not'(page) {
+    await arrange(page, { width: 1366, height: 768 });
+    await run(page, `loop:\n${'  addq $1, %rax\n'.repeat(70)}  jne loop`);
+    const tops = () => page.evaluate(() => ['asm', 'asm-gutter', 'answer', 'flow-panel'].map((id) => document.getElementById(id).scrollTop).concat(scrollY));
+    await page.locator('#asm').evaluate((e) => (e.scrollTop = 0)); // the caret is in the last line
+    const wheel = async (sel) => {
+      const r = await place(page, sel);
+      await page.mouse.move(r.x + r.w / 2, r.y + r.h / 2);
+      await page.mouse.wheel(0, 90);
+    };
+    await expect.poll(tops).toEqual([0, 0, 0, 0, 0]);
+    await wheel('#run-form');
+    await expect.poll(tops).toEqual([90, 90, 0, 0, 0]);
+    await wheel('#answer');
+    await expect.poll(tops).toEqual([90, 90, 90, 0, 0]);
+    await wheel('#flow-panel');
+    await expect.poll(tops).toEqual([90, 90, 90, 90, 0]);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+    for (const sel of ['#run', '#flow-play']) expect(await onScreen(page, sel), sel).toBe(true);
+  },
+
+  async 'panes: a splitter sets the size of two panes, and the charts follow'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    const sideways = () => page.locator('#timeline').evaluate((e) => e.scrollWidth - e.clientWidth);
+    expect(await sideways()).toBeGreaterThan(0);
+    const [timeline, flow] = [await place(page, '#timeline-panel'), await place(page, '#flow-panel')];
+    const bar = page.locator('.splitter.is-row').last();
+    await bar.hover();
+    await page.mouse.down();
+    await page.mouse.move(flow.x + 450, 400, { steps: 5 });
+    await page.mouse.up();
+    const after = await place(page, '#timeline-panel');
+    expect(after.right).toBeGreaterThan(flow.x + 440);
+    expect(after.x).toBeCloseTo(timeline.x, 0);
+    // a hidden pane costs no layout, so a drag with a long loop is as fast as with a short one
+    expect(await page.locator('.is-off').evaluateAll((l) => l.map((e) => getComputedStyle(e).contentVisibility))).toEqual(Array(6).fill('hidden'));
+    expect((await place(page, '#flow-panel')).right).toBeCloseTo(flow.right, 0);
+    expect(await page.locator('#flow').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    await expect.poll(sideways).toBe(0); // the timeline is drawn again
+    await page.locator('#timeline').evaluate((e) => e.scrollTo(0, 200));
+    await bar.press('ArrowRight');
+    await expect.poll(() => page.locator('#timeline').evaluate((e) => [e.scrollTop, e.childElementCount])).toEqual([200, 1]);
+    await page.waitForTimeout(300);
+    expect(await page.locator('#timeline').evaluate((e) => e.scrollTop), 'a redraw keeps the scroll').toBe(200);
+    await bar.press('ArrowLeft');
+    await expect(page.locator('#timeline line.flow-cur')).toHaveCount(1);
+    const share = +(await bar.getAttribute('aria-valuenow'));
+    await bar.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    expect(+(await bar.getAttribute('aria-valuenow'))).toBeLessThan(share - 4);
+    // no pane gets too small to take back
+    for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowRight');
+    expect((await place(page, '#flow-panel')).w).toBeGreaterThan(80);
+  },
+
+  async 'panes: a tab goes to each side of a pane, into its tabs and to a full side'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    const at = async (x, y) => { const r = await place(page, '#flow-panel'); return [r.x + x * r.w, r.y + y * r.h]; };
+    const start = await inView(page);
+    for (const [x, y, side] of [[0.1, 0.5, 'left'], [0.9, 0.5, 'right'], [0.5, 0.1, 'above'], [0.5, 0.9, 'below']]) {
+      await dragTab(page, 'scope', ...(await at(x, y)));
+      const [scope, flow] = [await place(page, '#scope'), await place(page, '#flow-panel')];
+      const [a, b] = side === 'left' || side === 'above' ? [scope, flow] : [flow, scope];
+      if (side === 'left' || side === 'right') expect([a.y, a.bottom, a.right < b.x], side).toEqual([b.y, b.bottom, true]);
+      else expect([a.x, a.right, a.bottom < b.y], side).toEqual([b.x, b.right, true]);
+      await expect(page.locator('.drop-mark')).toBeHidden();
+      expect(Object.keys(await inView(page))).toEqual(['run-form', 'answer', 'flow-panel', 'timeline-panel', 'scope']);
+    }
+    await dragTab(page, 'scope', ...(await at(0.5, 0.5)));
+    expect(await inView(page)).toEqual({ ...start, 'flow-panel': undefined, scope: start['flow-panel'] });
+    // in front of another tab
+    const other = await place(page, '#tab-flow-panel');
+    await dragTab(page, 'scope', other.x + 5, other.y + 9);
+    expect(await page.locator('.tabs', { has: page.locator('#tab-scope') }).locator('.tab').allTextContents()).toEqual(['Not in the model', 'CPU flow']);
+    const dock = await place(page, '#dock');
+    await dragTab(page, 'scope', dock.x + 600, dock.bottom - 4);
+    const scope = await place(page, '#scope');
+    expect(scope.w).toBeGreaterThan(dock.w - 12);
+    for (const [id, box] of Object.entries(await inView(page))) if (id !== 'scope') expect(box[3], id).toBeLessThan(scope.y);
+    await dragTab(page, 'scope', 700, dock.y - 10);
+    expect((await place(page, '#scope')).w).toBeGreaterThan(dock.w - 12);
+    expect((await place(page, '#scope')).bottom).toBeLessThan((await place(page, '#answer')).y);
+    // a drop far outside of the panes and Escape stop a drag
+    const now = await inView(page);
+    await dragTab(page, 'scope', 700, dock.y - 40);
+    expect(await inView(page)).toEqual(now);
+    await dragTab(page, 'scope', 700, 500, async () => {
+      await expect(page.locator('.drop-mark')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    });
+    expect(await inView(page)).toEqual(now);
+    // the window gets one column during a drag
+    await dragTab(page, 'scope', 700, 500, async () => {
+      await page.setViewportSize({ width: 800, height: 900 });
+      await expect(page.locator('.tab').first()).toBeHidden();
+      await page.mouse.up();
+    });
+    await page.setViewportSize(wide);
+    await expect.poll(() => inView(page)).toEqual(now);
+  },
+
+  async 'panes: the menu and the arrow keys do the same without a drag'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    await page.locator('#tab-answer').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#tab-instructions-panel')).toBeFocused();
+    await expect(page.locator('#instructions-panel')).toBeVisible();
+    await expect(page.locator('#answer')).toBeHidden();
+    // the Tab key goes from the tab over the buttons into the pane
+    for (const id of ['move-instructions-panel', 'full-instructions-panel', 'close-instructions-panel', 'instructions-panel']) {
+      await page.keyboard.press('Tab');
+      await expect(page.locator(`#${id}`)).toBeFocused();
+    }
+    const menu = page.getByRole('button', { name: 'Move: Instructions' });
+    const move = async (name) => {
+      await menu.press('Enter');
+      await page.getByRole('button', { name, exact: true }).press('Enter');
+      await expect(page.locator('#tab-instructions-panel')).toBeFocused();
+    };
+    await menu.press('Enter');
+    await expect(page.getByRole('button', { name: 'Split: left' })).toBeFocused();
+    const [button, list] = [await place(page, '#move-instructions-panel'), await place(page, '.menu:popover-open')];
+    expect([list.y, list.right]).toEqual([button.bottom, button.right].map((v) => expect.closeTo(v, 0)));
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
+    await move('Split: right');
+    const [answer, table] = [await place(page, '#answer'), await place(page, '#instructions-panel')];
+    expect([answer.y, answer.right < table.x]).toEqual([table.y, true]);
+    await move('Full side: above');
+    expect((await place(page, '#instructions-panel')).w).toBeGreaterThan(1580);
+    await move('Into the tabs of CPU flow');
+    await expect(page.locator('#flow-panel')).toBeHidden();
+    await expect(page.locator('.tabs', { has: page.locator('#tab-flow-panel') }).locator('.tab')).toHaveCount(2);
+  },
+
+  async 'panes: close and maximize, and the list brings a pane back to its place'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    const start = await inView(page);
+    await page.getByRole('button', { name: 'Close: Timeline' }).click();
+    expect(Object.keys(await inView(page))).toContain('heatmap-panel');
+    await expect(page.locator('#tab-heatmap-panel')).toBeFocused();
+    await page.getByRole('button', { name: 'Close: CPU flow' }).click();
+    await expect(page.locator('#layout-toggle')).toBeFocused();
+    expect((await inView(page)).answer[2]).toBeGreaterThan(1580);
+    await page.locator('#layout-toggle').click();
+    for (const name of ['CPU flow', 'Timeline']) {
+      await expect(page.getByRole('checkbox', { name, exact: true })).not.toBeChecked();
+      await page.getByRole('checkbox', { name, exact: true }).click();
+      await expect(page.getByRole('checkbox', { name, exact: true })).toBeChecked();
+    }
+    await page.keyboard.press('Escape');
+    expect(await inView(page)).toEqual(start);
+    await page.getByRole('button', { name: 'Maximize: Timeline' }).click();
+    expect(Object.keys(await inView(page))).toEqual(['timeline-panel']);
+    expect((await place(page, '#timeline-panel')).w).toBeGreaterThan(1580);
+    await page.getByRole('button', { name: 'Restore: Timeline' }).click();
+    expect(await inView(page)).toEqual(start);
+    // a kept result gets a pane, and it goes when the user removes A
+    await press(page, '#keep');
+    await expect(page.locator('#compare')).toBeVisible();
+    await expect(page.locator('#tab-compare')).toBeFocused();
+    await page.locator('#unpin').click();
+    expect(await inView(page)).toEqual(start);
+    await expect(page.locator('#tab-compare')).toHaveCount(0);
+  },
+
+  async 'panes: the browser keeps them, and Reset gives the first layout'(page) {
+    await run(page, oneAccumulator);
+    const start = await inView(page);
+    const answer = await place(page, '#answer');
+    await dragTab(page, 'timeline-panel', answer.x + 300, answer.bottom - 20);
+    await dragTab(page, 'run-form', answer.right - 40, answer.y + 100);
+    await page.locator('.splitter.is-col').press('ArrowUp');
+    await page.getByRole('button', { name: 'Close: What limits the loop' }).click();
+    const changed = await inView(page);
+    expect(Object.keys(changed)).toEqual(['run-form', 'flow-panel', 'timeline-panel']);
+    expect(changed['run-form'][0]).toBeGreaterThan(changed['flow-panel'][2]);
+    await page.reload();
+    await run(page, oneAccumulator);
+    expect(await inView(page)).toEqual(changed);
+    await page.locator('#layout-toggle').click();
+    await page.locator('#layout-reset').click();
+    expect(await inView(page)).toEqual(start);
+    await page.reload();
+    await run(page, oneAccumulator);
+    expect(await inView(page)).toEqual(start);
+  },
+
+  async 'panes: no pane moves between two cycles, also after the window gets narrower'(page) {
+    await arrange(page);
+    await run(page, fourAccumulators);
+    await page.setViewportSize({ width: 1010, height: 900 });
+    await page.waitForTimeout(300); // the charts follow after 100 ms
+    const last = +(await page.locator('#flow-cycle').getAttribute('max'));
+    const heights = new Set();
+    for (let c = 0; c <= last; c++) {
+      await atCycle(page, c);
+      heights.add(await page.locator('#cycle-bar').evaluate((e) => e.offsetHeight));
+    }
+    expect(heights.size).toBe(1);
+  },
+
+  async 'panes: a narrow window has one column, and a wide one has the panes again'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    await atCycle(page, 5);
+    const start = await inView(page);
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect(page.locator('.tab').first()).toBeHidden();
+    expect(await order(page)).toEqual(usual);
+    const column = await inView(page);
+    expect(Object.keys(column)).toEqual(['run-form', ...usual.slice(1).filter((id) => id !== 'cycle-bar')]);
+    Object.values(column).reduce((a, b) => (expect(b[1]).toBeGreaterThanOrEqual(a[3]), b));
+    await expect(page.locator('#flow-cycle-value')).toContainText('cycle 5 of');
+    await page.setViewportSize(wide);
+    await expect.poll(() => inView(page)).toEqual(start);
+    await expect(page.locator('#flow-cycle-value')).toContainText('cycle 5 of');
+    // print has one column too, with all panes in full
+    await page.emulateMedia({ media: 'print' });
+    expect(Object.keys(await inView(page))).toHaveLength(9);
+    await expect(page.locator('.tab').first()).toBeHidden();
+    expect((await place(page, 'body')).h).toBeGreaterThan(2000);
+    expect(await page.locator('[data-pane]').evaluateAll((l) => l.filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.id))).toEqual([]);
+    await page.emulateMedia({ media: null });
+  },
+});
 
 // one planted defect for each task: [file, text, wrong text]
 const defects = {
@@ -443,6 +745,15 @@ const defects = {
   'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],
   'a result goes to the instruction that waited for it, thick on the limiting chain': ['render.js', 'const limit = chain.some(', 'const limit = !chain.some('],
   'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],
+  'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline': ['../style.css', ', :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))', ''],
+  'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
+  'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],
+  'panes: a tab goes to each side of a pane, into its tabs and to a full side': ['layout.js', "side === 'left' || side === 'above' ? [group", "side === 'left' ? [group"],
+  'panes: the menu and the arrow keys do the same without a drag': ['layout.js', 'panes.get(activeOf(n)).before(frame)', 'bars.append(frame)'],
+  'panes: close and maximize, and the list brings a pane back to its place': ['layout.js', 'closed.delete(id);', ''],
+  'panes: the browser keeps them, and Reset gives the first layout': ['layout.js', 'JSON.stringify({ tree, closed', 'JSON.stringify({ tree: start(), closed'],
+  'panes: no pane moves between two cycles, also after the window gets narrower': ['render.js', 'if (currentFlowModel) pinCycleBar(currentFlowModel);\n    repaint();', 'repaint();'],
+  'panes: a narrow window has one column, and a wide one has the panes again': ['layout.js', "dockQuery.addEventListener('change', setMode);", ''],
 };
 
 for (const [name, task] of Object.entries(tasks)) {
@@ -457,7 +768,7 @@ for (const [name, task] of Object.entries(tasks)) {
     const [file, good, bad] = defects[name];
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
     expect(source.split(good).length, `the defect must match one place: ${good}`).toBe(2);
-    await page.route(`**/src/${file}`, (route) => route.fulfill({ contentType: 'text/javascript', body: source.replace(good, () => bad) }));
+    await page.route(new URL(`src/${file}`, 'http://127.0.0.1:8787/').href, (route) => route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: source.replace(good, () => bad) }));
     await page.goto('/');
     let failure = null;
     await task(page).catch((e) => (failure = e));
@@ -467,6 +778,7 @@ for (const [name, task] of Object.entries(tasks)) {
 }
 
 test('a new visit starts with the CPU flow open and the details closed, and the browser keeps each fold', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 768 }); // a wide window has tabs, no folds
   await page.goto('/');
   await run(page, oneAccumulator);
   const toggle = page.locator('#flow-toggle');
@@ -500,6 +812,35 @@ test('a new visit starts with the CPU flow open and the details closed, and the 
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#flow svg .flow-block')).toHaveCount(4);
   expect(await onScreen(page, '#cycle-bar')).toBe(true);
+});
+
+test('stored panes with wrong values give the first layout, and one column does not use them', async ({ page }) => {
+  const tabs = () => page.locator('.tab').evaluateAll((l) => l.map((e) => [e.id, e.ariaSelected, e.getBoundingClientRect().x, e.getBoundingClientRect().y]));
+  const open = async (v) => {
+    await page.evaluate((o) => localStorage.setItem('simd-labs-dock', o), v);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    return tabs();
+  };
+  await page.goto('/');
+  const start = await tabs();
+  expect(start).toHaveLength(6); // three panes start closed, and "A and B" needs a kept result
+  const good = { size: 1, tabs: ['run-form', ...usual.filter((id) => id !== 'cycle-bar')], active: 'scope' };
+  const stored = (tree, closed = []) => JSON.stringify({ tree, closed });
+  for (const v of ['x', 'null', '5', '{}', stored(5), stored({ size: 1, dir: 'row', kids: [null] }), stored({ ...good, size: 0 }), stored({ ...good, tabs: good.tabs.slice(1) }), stored(good, 5)]) {
+    expect(await open(v), v).toEqual(start);
+  }
+  expect((await open(stored(good, ['answer', 'other']))).filter((t) => t[1] === 'true').map((t) => t[0])).toEqual(['tab-scope']);
+  await expect(page.locator('.tab')).toHaveCount(8);
+  await front(page, '#run-form');
+  await run(page, oneAccumulator);
+  await front(page, '#scope');
+  expect(Object.keys(await inView(page))).toEqual(['scope']);
+  for (const width of [800, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(async () => Object.keys(await inView(page)).length, String(width)).toBe(9);
+    await expect(page.locator('#layout-toggle')).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
 });
 
 test('Ctrl+Enter runs, and an edit removes the marks of the old run', async ({ page }) => {
@@ -541,7 +882,7 @@ for (const theme of ['light', 'dark']) {
         const lum = (c) => { const [r, g, b] = rgb(c).slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
         const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
         const back = (e) => { for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (rgb(c)[3] === 255) return c; } return 'white'; };
-        const texts = [...document.querySelectorAll('#compare *, #answer *, #scope *, .instructions *, #asm-gutter .is-limit')].filter((e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
+        const texts = [...document.querySelectorAll('#compare *, #answer *, #scope *, .instructions *, #asm-gutter .is-limit')].filter((e) => e.getClientRects().length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
         const bars = [...document.querySelectorAll('.bar')];
         return {
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
