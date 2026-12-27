@@ -880,7 +880,7 @@ function renderHeatmap(model, host) {
   root.appendChild(scale);
   // a cell prints its value: fmt rounds to 2 decimals, and a value still too
   // wide drops a decimal (the text table under the SVG keeps full precision)
-  const px = (s) => Math.ceil(s.length * 0.62 * VALFONT) + 6;
+  const px = (s) => Math.ceil(s.length * 0.62 * VALFONT) + 5; // "0.3" fits the narrowest cell
   const numFill = () =>
     document.documentElement.getAttribute('data-theme') === 'dark'
       ? getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()

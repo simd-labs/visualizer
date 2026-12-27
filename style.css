@@ -545,7 +545,7 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
    scrolls horizontally, and render.js translates it with the box's scrollTop */
 #wait-col { position: absolute; right: 0; top: 0; bottom: 0; width: 34px; overflow: hidden; font: 13px var(--font-mono); text-align: right; pointer-events: none; background: linear-gradient(to left, var(--surface) 60%, transparent); }
 #wait-col div { position: absolute; right: 2px; left: 0; }
-#wait-col .wait-head { color: var(--text-secondary); }
+#wait-col .wait-head { color: var(--text-secondary); background: var(--surface); }
 /* the simdref column rides left of the wait column; a cut-off cell
    ellipsizes, its title carries the full value, and the validation
    table below carries every field */

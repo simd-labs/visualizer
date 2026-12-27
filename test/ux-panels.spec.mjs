@@ -61,12 +61,18 @@ for (const [width, height] of [[960, 1080], [800, 900]]) {
   });
 }
 
-// P7b: the heatmap cell never goes below 26px.
-test('800x900: heatmap cells stay at least 26px wide when the box scrolls internally', async ({ page }) => {
+// P7b: the heatmap cell never goes below 26px, where it still prints one decimal.
+test('800x900: heatmap cells stay at least 26px wide and keep a decimal when the box scrolls internally', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await runExample(page);
   const w = await page.evaluate(() => +document.querySelector('#heatmap svg rect[data-cy]').getAttribute('width'));
   expect(w).toBeGreaterThanOrEqual(26);
+  const cells = await page.evaluate(() => {
+    const texts = [...document.querySelectorAll('#heatmap svg .heat-val')].map((t) => +t.textContent);
+    return [...document.querySelectorAll('#heatmap svg rect[data-cy] title')].map((t, i) => [+t.textContent.split(': ').at(-1), texts[i]]);
+  });
+  expect(cells.length).toBeGreaterThan(5);
+  for (const [value, text] of cells) expect(Math.abs(value - text), `${value} shows as ${text}`).toBeLessThanOrEqual(0.0501);
 });
 
 // P8: with a gzip-encoded wasm (compressed Content-Length, decompressed
