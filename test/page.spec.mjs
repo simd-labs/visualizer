@@ -267,7 +267,7 @@ test('znver4-i100: the notice is visible and names the shown range', async ({ pa
   // the cap details sit collapsed below the one-line note
   await expect(page.locator('#notice-more')).toBeVisible();
   await expect(page.locator('#notice-more')).toContainText(
-    "llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. The page always asks for every iteration and cycle; a cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
+    "llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
   );
   await expect(page.locator('#notice-more')).not.toHaveJSProperty('open', true);
   await expect(page.locator('#timeline svg text.row')).toHaveCount(40);
@@ -282,7 +282,7 @@ test('znver4-cap18: the notice is visible and names the shown range', async ({ p
     'Showing iterations 0-3 of 10. Rows past the box: scroll it.'
   );
   await expect(page.locator('#notice-more')).toContainText(
-    "llvm-mca's cycle cap (default 80) cut the timeline. The page always asks llvm-mca for every iteration and cycle; a cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
+    "llvm-mca's cycle cap (default 80) cut the timeline. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
   );
   await expect(page.locator('#timeline svg text.row')).toHaveCount(17);
   expect(errors).toEqual([]);
@@ -361,7 +361,7 @@ test('skylake-idivq: a cap that cuts the first row shows a message, not a broken
   );
   // the cap details sit collapsed below the one-line note
   await expect(page.locator('#notice-more')).toContainText(
-    "llvm-mca's cycle cap (default 80) cut the timeline. The page always asks llvm-mca for every iteration and cycle; a cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
+    "llvm-mca's cycle cap (default 80) cut the timeline. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
   );
   expect(await page.locator('svg[width*="Infinity"], svg[height*="Infinity"]').count()).toBe(0);
   expect(errors).toEqual([]);

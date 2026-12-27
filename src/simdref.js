@@ -113,6 +113,7 @@ export function buildAnnotations(model, json, keys, records, coreKey) {
             rthroughput: ref.tpLoop ?? null,
             uops: ref.uops ?? null,
             ports: ref.ports ?? null,
+            latencyPairs: ref.latencyPairs ?? [],
             source: ref.source ?? null,
             kind: ref.sourceKind ?? 'unknown',
           }

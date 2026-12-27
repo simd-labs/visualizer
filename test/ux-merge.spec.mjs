@@ -1,5 +1,5 @@
-// UX merge: after Run the sticky cycle bar parks under the header and the
-// flow starts on the first screen; stacked, the bar stays on screen with the
+// UX merge: opening the CPU flow parks the sticky cycle bar under the header
+// and starts the flow on the same screen; stacked, the bar stays on screen with the
 // timeline in view.
 import { test, expect } from '@playwright/test';
 import { EXAMPLES } from '../src/examples.js';
@@ -19,12 +19,13 @@ async function runExample(page, cpu = 'znver4') {
   });
 }
 
-// After Run, the cycle bar sits under the header and the flow panel starts
-// on the first screen.
+// Opened, the cycle bar sits under the header and the flow panel starts on
+// the same screen.
 for (const [w, h] of [[1920, 1080], [1600, 900]]) {
-  test(`after Run at ${w}x${h} the bar parks under the header, the flow starts on screen`, async ({ page }) => {
+  test(`opened at ${w}x${h} the bar parks under the header, the flow starts on screen`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await runExample(page);
+    for (let i = 0; i < 2; i++) await page.locator('#flow-toggle').click(); // close, then open
     const m = await page.evaluate(() => {
       const bar = document.querySelector('.cycle-bar').getBoundingClientRect();
       const flow = document.getElementById('flow').closest('.panel').getBoundingClientRect();

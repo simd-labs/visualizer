@@ -3,6 +3,8 @@ import { initMca, runMca } from './mca.js';
 import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
+import { analyze, limitRows } from './analysis.js';
+import { el, modelCheck, renderHeadline, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare } from './answer.js';
 
 const file = document.getElementById('file');
 const err = document.getElementById('error');
@@ -33,7 +35,14 @@ function highlightLine(line) {
   for (const el of gutter.querySelectorAll('.hl')) el.classList.remove('hl');
   if (line != null) gutter.children[line - 1]?.classList.add('hl');
 }
-asm.addEventListener('input', refreshGutter);
+// mark the lines that make the limit; an edit makes the marks wrong and removes them
+function markLimit(lines) {
+  for (const d of gutter.children) d.classList.toggle('is-limit', lines.includes(+d.dataset.line));
+}
+asm.addEventListener('input', () => {
+  refreshGutter();
+  markLimit([]);
+});
 asm.addEventListener('scroll', () => (gutter.scrollTop = asm.scrollTop));
 const cpu = document.getElementById('cpu');
 const iterations = document.getElementById('iterations');
@@ -41,6 +50,7 @@ const runBtn = document.getElementById('run');
 const empty = document.getElementById('empty');
 const emptyLabel = document.getElementById('empty-label');
 const themeBtn = document.getElementById('theme-toggle');
+const alias = document.getElementById('alias');
 let shownModel = null;
 let noticeBase = ''; // the timeline note's fixed part; renderTimeline appends the visible range
 // the default CPU is znver4, so the box starts with the x86 example; the user presses Run
@@ -117,6 +127,7 @@ async function loadText(text) {
   try {
     const json = JSON.parse(text);
     const model = modelOf(json);
+    model.analysis = analyze(json);
     if (gen !== loadGen) return;
     show(model, json);
   } catch (e) {
@@ -129,9 +140,12 @@ function show(model, json) {
   notice.hidden = model.complete;
   noticeMore.hidden = model.complete;
   if (!model.complete) {
+    const why = model.fromAsm
+      ? 'The answer at the top uses a longer run without a cut.'
+      : 'A cut like this comes from a JSON file produced with lower limits.';
     const cap = model.cycleCut
-      ? "llvm-mca's cycle cap (default 80) cut the timeline. The page always asks llvm-mca for every iteration and cycle; a cut like this comes from a JSON file produced with lower limits."
-      : "llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. The page always asks for every iteration and cycle; a cut like this comes from a JSON file produced with lower limits.";
+      ? `llvm-mca's cycle cap (default 80) cut the timeline. ${why}`
+      : `llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. ${why}`;
     const range = model.iters === 0 ? 'no iterations' : `iterations 0-${model.iters - 1}`;
     noticeBase = `Showing ${range} of ${model.total}. Rows past the box: scroll it.`;
     notice.textContent = noticeBase;
@@ -147,13 +161,99 @@ function show(model, json) {
   out.hidden = false;
   shownModel = model;
   readPalette();
+  renderAnswer(model, json);
   // draw after unhiding: the timeline sizes its columns from the box's laid-out width
   renderTimeline(model, document.getElementById('timeline'));
-  renderHeatmap(model, document.getElementById('heatmap'));
-  renderFlow(model);
+  drawOpen();
   renderTables(model);
   renderSimdref(model, json);
 }
+
+// The kernel on the page and the kept one: { name, cpu, model, analysis, elements }.
+let current = null;
+let kept = null;
+
+function renderAnswer(model, json) {
+  const a = model.analysis;
+  document.getElementById('headline').replaceChildren(...renderHeadline(a));
+  document.getElementById('evidence').replaceChildren(renderBounds(a, model), renderFree(a, model), ...(a.complete && !a.limits.length ? [renderCandidates(a, model)] : []));
+  document.getElementById('instructions').replaceChildren(renderInstructions(a, model));
+  const cpuName = json.TargetInfo.CPUName;
+  const triple = json.SimulationParameters?.['-mtriple'];
+  document.getElementById('scope-body').replaceChildren(...renderScope(a, model, triple && { triple, cpu: cpuName }));
+  document.getElementById('alias-field').hidden = !model.fromAsm || !a.info.some((e) => e.mayStore) || !a.info.some((e) => e.mayLoad);
+  markLimit(model.fromAsm ? [...limitRows(a)].map((k) => model.lines?.[k]) : []);
+  const first = (model.fromAsm ? asm.value : model.instructions[0]).split('\n').find((l) => l.trim()).trim();
+  current = { name: first, cpu: cpuName, model, analysis: a, elements: current?.elements ?? 1 };
+  refreshCompare();
+}
+
+function refreshCompare() {
+  document.getElementById('compare').hidden = !kept;
+  if (!kept) return;
+  document.getElementById('compare-body').replaceChildren(
+    ...(kept === current ? [el('p', { textContent: 'A is kept. Change the assembly or the CPU, then press Run: the result is B.' })] : renderCompare(kept, current))
+  );
+}
+document.getElementById('keep').addEventListener('click', () => {
+  kept = current;
+  refreshCompare();
+  document.getElementById('compare').scrollIntoView({ block: 'nearest' });
+});
+document.getElementById('unpin').addEventListener('click', () => {
+  kept = null;
+  refreshCompare();
+});
+
+// Panels that start closed. The browser keeps the list of the open ones.
+const OPEN_KEY = 'simd-labs-open';
+const flowToggle = document.getElementById('flow-toggle');
+const cycleBar = document.getElementById('cycle-bar');
+const flowPanel = document.getElementById('flow-panel');
+const open = new Set();
+try {
+  for (const id of JSON.parse(localStorage.getItem(OPEN_KEY)) ?? []) open.add(id);
+} catch {
+  /* storage blocked: each panel starts closed */
+}
+function setOpen(id, on) {
+  if (open.has(id) === on) return;
+  if (on) open.add(id);
+  else open.delete(id);
+  try {
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
+  } catch {
+    /* storage blocked: the choice lasts for this page only */
+  }
+}
+// the flow and the heatmap need their laid-out width, so a closed one is not drawn
+function drawOpen() {
+  if (!shownModel) return;
+  if (open.has('flow')) renderFlow(shownModel);
+  else closeFlow();
+  if (open.has('heatmap-fold')) renderHeatmap(shownModel, document.getElementById('heatmap'));
+}
+function showFlowPanel() {
+  const on = open.has('flow');
+  flowToggle.setAttribute('aria-expanded', String(on));
+  cycleBar.hidden = !on;
+  flowPanel.hidden = !on;
+}
+flowToggle.addEventListener('click', () => {
+  setOpen('flow', !open.has('flow'));
+  showFlowPanel();
+  drawOpen();
+  if (open.has('flow')) cycleBar.scrollIntoView();
+});
+for (const id of ['busy-fold', 'validation-fold', 'heatmap-fold']) {
+  const d = document.getElementById(id);
+  d.open = open.has(id);
+  d.addEventListener('toggle', () => {
+    setOpen(id, d.open);
+    if (id === 'heatmap-fold' && d.open) drawOpen();
+  });
+}
+showFlowPanel();
 
 async function runAsm() {
   const gen = ++loadGen;
@@ -169,20 +269,38 @@ async function runAsm() {
     if (!Number.isInteger(iters) || iters < min || iters > max) {
       throw new Error(`Iterations must be an integer between ${min} and ${max}`);
     }
-    const args = [
-      '-mtriple=' + sel.dataset.triple,
-      '-mcpu=' + sel.value,
-      '-iterations=' + iters,
-      '-timeline',
-      '-json',
-      '-issue-events',
-    ];
+    const source = asm.value;
+    const mca = async (n, more = []) => {
+      const args = [
+        '-mtriple=' + sel.dataset.triple,
+        '-mcpu=' + sel.value,
+        '-iterations=' + n,
+        '-timeline',
+        '-json',
+        '-issue-events',
+        '-loop-bounds',
+        ...(alias.checked ? ['-noalias=false'] : []),
+        ...more,
+      ];
+      const r = await runMca(source, args);
+      if (gen !== loadGen) return null;
+      if (r.exit !== 0 || r.stdout === '') throw new Error(r.stderr.trim() || `llvm-mca exited with ${r.exit}`);
+      return JSON.parse(r.stdout);
+    };
     out.hidden = true;
-    const r = await runMca(asm.value, args);
-    if (gen !== loadGen) return;
-    if (r.exit !== 0 || r.stdout === '') throw new Error(r.stderr.trim() || `llvm-mca exited with ${r.exit}`);
-    const json = JSON.parse(r.stdout);
-    show(modelOf(json, asm.value), json);
+    const json = await mca(iters);
+    if (!json) return;
+    const model = modelOf(json, source);
+    model.fromAsm = true;
+    // the first run draws the timeline; longer ones, with each row, find the steady state
+    model.analysis = analyze(json);
+    while (model.analysis.retry) {
+      const n = model.analysis.retry;
+      const longer = await mca(n, [`-timeline-max-iterations=${n}`, '-timeline-max-cycles=0', '-dispatch-stats']);
+      if (!longer) return;
+      model.analysis = analyze(longer);
+    }
+    show(model, json);
   } catch (e) {
     if (gen !== loadGen) return;
     showError(e);
@@ -222,6 +340,10 @@ document.addEventListener('drop', (e) => {
   e.dataTransfer.files[0] && loadSource(e.dataTransfer.files[0]);
 });
 runBtn.addEventListener('click', () => requestAsm());
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !runBtn.disabled) requestAsm();
+});
+alias.addEventListener('change', () => requestAsm());
 // the selected CPU's example; before cpus.json loads, the default znver4's
 const selectedExample = () => exampleFor(cpu.selectedOptions[0]?.dataset.triple ?? 'x86_64');
 document.getElementById('example').addEventListener('click', () => {
@@ -354,7 +476,7 @@ new ResizeObserver(() => {
 function repaint() {
   readPalette();
   renderTimeline(shownModel, document.getElementById('timeline'));
-  renderHeatmap(shownModel, document.getElementById('heatmap'));
+  if (open.has('heatmap-fold')) renderHeatmap(shownModel, document.getElementById('heatmap'));
   if (currentFlowModel) {
     drawFlowBlocks(currentFlowModel);
     setFlowCycle(currentFlowModel, +document.getElementById('flow-cycle').value);
@@ -416,7 +538,7 @@ function renderTimeline(model, host) {
   const stats = document.getElementById('run-stats');
   stats.hidden = false;
   // short on purpose: it shares the heading's line down to 800px
-  stats.textContent = `${(model.summary.TotalCycles / model.summary.Iterations).toFixed(2)} c/iter, IPC ${model.summary.IPC.toFixed(2)}`;
+  stats.textContent = `With the warm-up: ${(model.summary.TotalCycles / model.summary.Iterations).toFixed(2)} c/iter, IPC ${model.summary.IPC.toFixed(2)}`;
   if (model.rows.length === 0) {
     host.textContent = 'No instruction retired within the cycle cap, so there is no timeline to draw. Raise the cycle limit when producing the JSON.';
     renderBusy(model);
@@ -496,6 +618,7 @@ function renderTimeline(model, host) {
     text.addEventListener('mouseleave', () => highlightLine(null));
     root.appendChild(text);
   }
+  drawChain(model, root, cell, cellH);
   timelineCell = cell;
   host.appendChild(root);
   timelineCellH = cellH;
@@ -513,6 +636,30 @@ function renderTimeline(model, host) {
     if (firstIdx >= 0 && lastIdx >= firstIdx) {
       notice.textContent = noticeBase + ` Box shows ${Math.floor(firstIdx / instrs)}-${Math.floor(lastIdx / instrs)}.`;
     }
+  }
+}
+
+// The chain that limits the loop: one step for each result, along its latency
+// in the row that makes it and down to the row that uses it.
+function drawChain(model, root, cell, cellH) {
+  const chain = model.analysis.limits.find((l) => l.kind === 'latency')?.chain ?? [];
+  document.getElementById('chain-key').hidden = !chain.length;
+  const n = model.instructions.length;
+  const x = (cycle) => LEFT + cycle * cell;
+  const y = (row) => TOP + (row + 0.5) * cellH;
+  let d = '';
+  for (let i = 0; i < model.rows.length; i += n) {
+    for (const e of chain) {
+      const from = i + e.from;
+      const to = i + e.distance * n + e.to;
+      if (from >= model.rows.length || to >= model.rows.length) continue;
+      const at = model.rows[from].issued;
+      d += `M${x(at)} ${y(from)}H${x(at + e.latency)}V${y(to)}H${x(model.rows[to].issued)}`;
+    }
+  }
+  // the halo gives the line an edge on each bar color
+  for (const [stroke, width] of [[FLOW_COLORS.surface, 5], [FLOW_COLORS.text, 2]]) {
+    if (d) root.appendChild(svg('path', { class: 'chain', d, fill: 'none', stroke, 'stroke-width': width, 'pointer-events': 'none' }));
   }
 }
 
@@ -812,6 +959,18 @@ function maxOccupancy(model) {
   return { pile, byUnit, tokW };
 }
 
+// Tearing down an old diagram clears the model and every handler before
+// anything else can draw or fire.
+function closeFlow() {
+  stopFlow();
+  currentFlowModel = null;
+  document.getElementById('flow-cycle').oninput = null;
+  document.getElementById('flow-play').onclick = null;
+  document.getElementById('flow-step').onclick = null;
+  document.getElementById('flow-list').textContent = '';
+  for (const line of document.querySelectorAll('#timeline line.flow-cur, #timeline line.flow-halo')) line.remove();
+}
+
 function renderFlow(model) {
   const slider = document.getElementById('flow-cycle');
   const sliderValue = document.getElementById('flow-cycle-value');
@@ -819,14 +978,7 @@ function renderFlow(model) {
   const notice = document.getElementById('flow-notice');
   const play = document.getElementById('flow-play');
   const step = document.getElementById('flow-step');
-  stopFlow();
-  // Tearing down an old diagram clears the model and every handler before
-  // anything else can draw or fire.
-  currentFlowModel = null;
-  slider.oninput = null;
-  play.onclick = null;
-  step.onclick = null;
-  document.getElementById('flow-list').textContent = '';
+  closeFlow();
   if (model.events === null) {
     notice.hidden = false;
     notice.textContent =
@@ -1014,7 +1166,7 @@ function setFlowCycle(model, cycle) {
   if (tl?.lastChild) {
     const x = LEFT + cycle * timelineCell - timelineCell / 2;
     const y1 = TOP - 2;
-    const y2 = +tl.lastChild.getAttribute('y') + CELL;
+    const y2 = +tl.querySelector('text:last-of-type').getAttribute('y') + CELL;
     // the cursor is close in luminance to some bars; the halo (page-contrast color) gives it an edge there
     tl.appendChild(svg('line', { class: 'flow-halo', x1: x, x2: x, y1, y2, stroke: FLOW_COLORS.halo, 'stroke-width': 4 }));
     tl.appendChild(svg('line', { class: 'flow-cur', x1: x, x2: x, y1, y2, stroke: FLOW_COLORS.cursor, 'stroke-width': 2 }));
@@ -1283,9 +1435,11 @@ function renderValidation(ann) {
 let simdrefGen = 0;
 function renderSimdref(model, json) {
   const gen = ++simdrefGen;
+  const check = document.getElementById('model-check');
   const fill = (cells) => renderSimdrefCol(model, timelineCellH, cells);
   fill(new Array(model.instructions.length).fill('…'));
   renderValidation(undefined);
+  check.textContent = 'Checking the instruction values against simdref.';
   (async () => {
     const rt = await loadRuntime();
     if (gen !== simdrefGen) return;
@@ -1299,9 +1453,11 @@ function renderSimdref(model, json) {
     const ann = buildAnnotations(model, json, keys, records, coreKey);
     fill(ann.cells);
     renderValidation(ann);
+    check.textContent = modelCheck(ann, model);
   })().catch(() => {
     if (gen !== simdrefGen) return;
     fill(new Array(model.instructions.length).fill('unknown'));
     renderValidation(null);
+    check.textContent = 'The check of the instruction values is not possible: simdref data unavailable.';
   });
 }

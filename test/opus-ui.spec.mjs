@@ -102,9 +102,9 @@ test.describe('M3 editor and screen fit', () => {
   });
 
   for (const [w, h] of [[1920, 1080], [1600, 900]]) {
-    test(`${w}x${h}: the cycle bar and the whole flow diagram fit the first screen`, async ({ page }) => {
+    test(`${w}x${h}: opening the flow puts the cycle bar and the whole flow diagram on one screen`, async ({ page }) => {
       await runAt(page, w, h);
-      expect(await page.evaluate(() => scrollY)).toBe(0);
+      for (let i = 0; i < 2; i++) await page.locator('#flow-toggle').click(); // close, then open
       for (const sel of ['.cycle-bar', '#flow svg']) {
         const r = await rect(page, sel);
         expect(r.top, `${sel} top`).toBeGreaterThanOrEqual(0);

@@ -52,7 +52,31 @@
     <p id="empty" class="panel"><span id="empty-label">Paste an assembly loop and press Run, or drop a .s or llvm-mca JSON file on the page.</span> <button id="example" class="btn" type="button">Run an example loop</button></p>
 
     <main id="out" hidden>
-      <div class="cycle-bar">
+      <section id="compare" class="panel" aria-labelledby="h-compare" hidden>
+        <h2 id="h-compare">A and B</h2>
+        <div id="compare-body"></div>
+        <button id="unpin" class="btn" type="button">Remove A</button>
+      </section>
+      <section id="answer" class="panel" aria-labelledby="h-answer">
+        <h2 id="h-answer">What limits the loop</h2>
+        <div class="answer-top">
+          <div id="headline" role="status"></div>
+          <button id="keep" class="btn" type="button">Keep as A, then compare</button>
+        </div>
+        <div id="evidence"></div>
+        <p id="model-check"></p>
+        <label id="alias-field" hidden><input type="checkbox" id="alias"> Loads wait for each earlier store (-noalias=false)</label>
+      </section>
+      <section class="panel" aria-labelledby="h-instructions">
+        <h2 id="h-instructions">Instructions</h2>
+        <div id="instructions" class="scroll"></div>
+      </section>
+      <section id="scope" class="panel" aria-labelledby="h-scope">
+        <h2 id="h-scope">Not in the model, and what to measure next</h2>
+        <div id="scope-body"></div>
+      </section>
+      <button id="flow-toggle" class="btn" type="button" aria-expanded="false" aria-controls="cycle-bar flow-panel">CPU flow: step through the run</button>
+      <div id="cycle-bar" class="cycle-bar" hidden>
         <button id="flow-play" class="btn" type="button">Play</button>
         <label for="flow-speed">Speed</label>
         <input type="range" id="flow-speed" min="1" max="30" value="4" step="1" aria-valuetext="4 cycles per second">
@@ -63,7 +87,7 @@
         <output id="flow-cycle-value" for="flow-cycle"></output>
         <p id="flow-status" role="status" aria-live="polite"></p>
       </div>
-      <section class="panel" aria-labelledby="h-flow">
+      <section id="flow-panel" class="panel" aria-labelledby="h-flow" hidden>
         <h2 id="h-flow">CPU flow</h2>
         <p id="flow-notice" hidden></p>
         <div id="flow"></div>
@@ -75,19 +99,26 @@
           <p id="notice" hidden></p>
           <details id="notice-more" hidden><summary>Why is it cut?</summary></details>
           <!-- the swatch list comes first; render.js prepends it, then the run stats sit on the float's right -->
-          <p id="legend" class="legend"><span id="run-stats" hidden></span></p>
+          <p id="legend" class="legend"><span id="run-stats" hidden></span><span id="chain-key" hidden><span class="swatch-chain"></span>the chain that limits the loop</span></p>
         </div>
         <div class="scroll-wrap"><div id="timeline" class="scroll"></div><div id="simdref-col" hidden></div><div id="wait-col" hidden></div><span class="scroll-hint" hidden>scroll</span></div>
-        <div id="busy" hidden></div>
+        <details id="busy-fold">
+          <summary>Busy share of each unit, with the warm-up</summary>
+          <div id="busy" hidden></div>
+        </details>
       </section>
       <section class="panel" aria-labelledby="h-validation">
-        <h2 id="h-validation">llvm-mca versus simdref</h2>
-        <p id="validation-summary"></p>
-        <div id="validation-table" class="scroll"></div>
+        <details id="validation-fold">
+          <summary><h2 id="h-validation">llvm-mca versus simdref</h2></summary>
+          <p id="validation-summary"></p>
+          <div id="validation-table" class="scroll"></div>
+        </details>
       </section>
       <section class="panel" aria-labelledby="h-heatmap">
-        <h2 id="h-heatmap">Resource pressure per iteration</h2>
-        <div class="scroll-wrap"><div id="heatmap" class="scroll"></div><span class="scroll-hint" hidden>scroll</span></div>
+        <details id="heatmap-fold">
+          <summary><h2 id="h-heatmap">Resource pressure per iteration</h2></summary>
+          <div class="scroll-wrap"><div id="heatmap" class="scroll"></div><span class="scroll-hint" hidden>scroll</span></div>
+        </details>
       </section>
       <details class="panel">
         <summary>Data tables: the charts as text</summary>
