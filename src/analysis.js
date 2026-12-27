@@ -167,6 +167,21 @@ export function memoryEdges(info) {
   return edges;
 }
 
+// x86 instructions that do not wait for a register when both sources are that
+// register. uops.info measured it (sameReg in simdref). llvm-mca knows a part
+// of them, and none on the Alder Lake, Sapphire Rapids and Lunar Lake models
+// (IsZeroIdiomFunction in llvm/lib/Target/X86/X86Sched*.td).
+const IDIOMS = new Set(('xorl xorq subl subq xorps xorpd pxor pxord pxorq psubb psubw psubd psubq '
+  + 'pcmpgtb pcmpgtw pcmpgtd pcmpgtq pcmpeqb pcmpeqw pcmpeqd pcmpeqq').split(' '));
+// CPUs for which uops.info has no such value for a part of the list
+const UNKNOWN_IDIOMS = new Set('atom atom_sse4_2 atom_sse4_2_movbe bdver1 bdver2 bdver3 bonnell goldmont goldmont-plus goldmont_plus knl knm mic_avx512 silvermont slm tremont yonah'.split(' '));
+export function isIdiom(text, cpu) {
+  const [mnemonic, operands = ''] = text.split('\t');
+  const [a, b] = operands.split(', ');
+  return a === b && a.startsWith('%') && !operands.includes('%k') // a mask keeps old elements or gets the result
+    && IDIOMS.has(mnemonic.startsWith('v') ? mnemonic.slice(1) : mnemonic) && !UNKNOWN_IDIOMS.has(cpu);
+}
+
 export function analyze(json) {
   const alias = json.SimulationParameters?.['-noalias'] === false;
   const region = json.CodeRegions[0];
@@ -189,7 +204,14 @@ export function analyze(json) {
   const bounds = [{ kind: 'dispatch', cycles: info.length ? dispatchBound(info.map((e) => e.NumMicroOpcodes), s.DispatchWidth) : count, count }];
   if (view) {
     bounds.push({ kind: 'ports', ...portBound(view.ResourceUses) });
-    bounds.push({ kind: 'latency', ...latencyBound(n, alias ? [...view.Dependencies, ...memoryEdges(info)] : view.Dependencies) });
+    const edges = alias ? [...view.Dependencies, ...memoryEdges(info)] : view.Dependencies;
+    const idiom = (e) => isIdiom(region.Instructions[e.to], json.TargetInfo.CPUName);
+    bounds.push({ kind: 'latency', ...latencyBound(n, edges.filter((e) => !idiom(e))) });
+    // a chain through an idiom is in the model only: a bound of its own when it hides the others
+    const inModel = latencyBound(n, edges);
+    if (inModel.cycles * (1 - TOLERANCE) > Math.max(...bounds.map((b) => b.cycles))) {
+      bounds.push({ kind: 'idiom', ...inModel, broken: inModel.chain.find((e) => idiom(e)) });
+    }
   }
   bounds.sort((a, b) => b.cycles - a.cycles);
   // no loop is faster than a bound: when the window shows that, it still has the warm-up
@@ -251,7 +273,7 @@ export function analyze(json) {
 export function limitRows(a) {
   const rows = new Set();
   for (const l of a.limits) {
-    if (l.kind === 'latency') for (const e of l.chain) rows.add(e.from);
+    for (const e of l.chain ?? []) rows.add(e.from);
     if (l.kind === 'ports') for (const u of a.uses) if (u.units.length && u.units.every((x) => l.units.includes(x))) rows.add(u.instruction);
   }
   return rows;

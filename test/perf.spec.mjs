@@ -25,6 +25,8 @@ const withoutBranch = 'loop:\n  movl (%rdi,%rax,4), %ecx\n  imull %ecx, %edx\n  
 const shuffles = `loop:\n${[0, 1, 2, 3, 4].map((i) => `  vpermps %ymm15, %ymm14, %ymm${i}`).join('\n')}\n  decq %rcx\n  jne loop`;
 const memorySum = 'loop:\n  movss (%rsi), %xmm0\n  addss %xmm15, %xmm0\n  movss %xmm0, (%rsi)\n  decq %rcx\n  jne loop';
 
+const zeroIdiom = 'loop:\n  vxorps %xmm0, %xmm0, %xmm0\n  vcvtsi2sd %rax, %xmm0, %xmm0\n  vmulsd %xmm0, %xmm0, %xmm1\n  vmovsd %xmm1, (%rdi,%rax,8)\n  incq %rax\n  cmpq %rdx, %rax\n  jne loop';
+
 const ran = (page) => page.waitForFunction(() => document.querySelector('#run').textContent === 'Run' && !document.querySelector('#out').hidden);
 async function run(page, asm, cpu = 'znver4') {
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
@@ -179,6 +181,19 @@ const tasks = {
     expect(await page.locator('#scope code').last().innerText()).toContain(' -noalias=false ');
   },
 
+  async 'a chain that an idiom breaks is no limit of the hardware'(page) {
+    await run(page, zeroIdiom, 'alderlake');
+    const head = await text(page, '#headline');
+    expect(head).toContain('8.00 cycles per iteration in the model');
+    expect(head).toContain('Limit: dependency chain in the model only. This limit is not real: the hardware breaks the chain at vxorps (line 2), because the result is the same for each value of XMM0. The next bound is 1.50 cycles (dispatch). The cycles and the free capacity on this page are too high.');
+    expect((await cells(page, '.bounds'))[0]).toEqual(['Dependency chain in the model only limit', '8.00', '', 'vxorps (line 2) 1 cycle, then vcvtsi2sd (line 3) 7 cycles, then the next iteration. Through XMM0.']);
+    // the model of Skylake knows the idiom
+    await page.locator('#keep').click();
+    await run(page, zeroIdiom, 'skylake');
+    expect(await text(page, '#headline')).not.toContain('not real');
+    expect(await text(page, '#compare .verdict')).toContain('The hardware does not have the limit of A.');
+  },
+
   async 'the check against simdref names a wrong latency of the model'(page) {
     await run(page, oneAccumulator, 'alderlake');
     const check = (latency, pair, kind = 'measured', cycles = 6) => page.evaluate(async ([latency, pair, kind, cycles]) => {
@@ -214,6 +229,7 @@ const defects = {
   'T8 where each instruction waits: for operands or for a unit': ['answer.js', "wait('operands'),\n      wait('unit'),", "wait('unit'),\n      wait('operands'),"],
   'no bound explains the loop: the page says so and shows the candidates': ['render.js', 'a.complete && !a.limits.length ?', 'false ?'],
   'a chain through memory needs the option, and the page offers it': ['render.js', "alias.checked ? ['-noalias=false']", "alias.checked ? ['-noalias=true']"],
+  'a chain that an idiom breaks is no limit of the hardware': ['answer.js', "} else if (a.limits[0].kind === 'idiom') {", '} else if (false) {'],
   'the check against simdref names a wrong latency of the model': ['answer.js', 'p.start === p.target', 'p.start !== p.target'],
 };
 

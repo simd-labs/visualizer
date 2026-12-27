@@ -10,7 +10,7 @@ export function el(tag, props = {}, ...children) {
   return e;
 }
 
-const NAMES = { latency: 'Dependency chain', ports: 'Execution units', dispatch: 'Dispatch' };
+const NAMES = { latency: 'Dependency chain', idiom: 'Dependency chain in the model only', ports: 'Execution units', dispatch: 'Dispatch' };
 const num = (x) => x.toFixed(2);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const count = (x) => String(+x.toFixed(2));
@@ -57,8 +57,9 @@ const STALLS = {
 
 const limitText = (a) => (!a.complete ? 'unknown' : list(a.limits.map((l) => NAMES[l.kind].toLowerCase())) || 'not determined');
 
-export function renderHeadline(a) {
+export function renderHeadline(a, model) {
   const many = a.limits.length > 1;
+  const next = a.bounds.find((b) => !a.limits.includes(b) && b.cycles > 0);
   const p = el('p', { className: 'limit' }, many ? 'Limits: ' : 'Limit: ', el('strong', { textContent: limitText(a) }), '. ');
   if (!a.complete) {
     p.append('This file has no dependencies and no unit sets. Run the assembly on this page to get them.');
@@ -66,8 +67,12 @@ export function renderHeadline(a) {
     p.append(`The loop still changes after ${a.iterations} iterations.`);
   } else if (!a.limits.length) {
     p.append(`The highest bound (${NAMES[a.bounds[0].kind].toLowerCase()}) explains ${num(a.bounds[0].cycles)} of ${num(a.cycles)} cycles.`);
+  } else if (a.limits[0].kind === 'idiom') {
+    const { to, register } = a.limits[0].broken;
+    p.append(`This limit is not real: the hardware breaks the chain at ${named(model, to)}, because the result is the same for each value of ${register}.`);
+    if (next) p.append(` The next bound is ${num(next.cycles)} cycles (${NAMES[next.kind].toLowerCase()}).`);
+    p.append(' The cycles and the free capacity on this page are too high.');
   } else {
-    const next = a.bounds.find((b) => !a.limits.includes(b) && b.cycles > 0);
     p.append(next
       ? `Without ${many ? 'these limits' : 'it'} the loop still needs ${num(next.cycles)} cycles (${NAMES[next.kind].toLowerCase()}): at most ${num(a.cycles / next.cycles)} times faster.`
       : 'The model has no other bound for this loop.');
@@ -142,9 +147,9 @@ export function renderFree(a, model) {
 }
 
 export function renderInstructions(a, model) {
-  const chain = new Map((a.bounds.find((b) => b.kind === 'latency')?.chain ?? []).map((e) => [e.from, e]));
+  const chainLimit = a.limits.find((l) => l.chain);
+  const chain = new Map(((chainLimit ?? a.bounds.find((b) => b.kind === 'latency'))?.chain ?? []).map((e) => [e.from, e]));
   const limit = limitRows(a);
-  const has = (kind) => a.limits.some((l) => l.kind === kind);
   const t = table('instructions', ['Line', 'Instruction', 'Slowest chain', 'Micro-ops', 'Latency', 'Units', 'Waits for operands', 'Waits for a unit', 'Copies that still fit']);
   t.prepend(el('caption', { textContent: 'Waits are mean cycles between dispatch and issue, after the warm-up. Copies: how many more independent ones fit in each iteration at the same speed.' }));
   model.instructions.forEach((text, k) => {
@@ -156,7 +161,7 @@ export function renderInstructions(a, model) {
     t.append(el('tr', { className: limit.has(k) ? 'is-limit' : '' },
       el('td', { textContent: model.lines?.[k] ?? k + 1 }),
       el('td', { className: 'asm', textContent: text.split('\t').join(' ') }),
-      el('td', { className: 'why' }, ...(link ? [`${plural(link.latency, 'cycle')}, ${link.register} `, ...(has('latency') ? [tag()] : [])] : [a.complete ? '' : 'unknown'])),
+      el('td', { className: 'why' }, ...(link ? [`${plural(link.latency, 'cycle')}, ${link.register} `, ...(chainLimit ? [tag()] : [])] : [a.complete ? '' : 'unknown'])),
       el('td', { textContent: a.info[k]?.NumMicroOpcodes ?? 'unknown' }),
       el('td', { textContent: a.info[k]?.Latency ?? 'unknown' }),
       el('td', { className: 'why' }, a.complete ? own.map((u) => `${u.cycles === 1 ? '' : `${count(u.cycles)} cycles on `}${units(model, u.units, u.reserved ? 'and' : 'or')}`).join('; ') || 'none' : 'unknown', ...(full ? [' ', tag()] : [])),
@@ -281,6 +286,7 @@ export function renderCompare(A, B) {
       ? `A and B take the same number of cycles for each ${what}.`
       : `${fast} ${A.cpu === B.cpu ? 'is faster' : 'needs fewer cycles'}: ${slow} needs ${num(ratio)} times the cycles of ${fast} for each ${what}.`;
     if (what === 'iteration') verdict.textContent += ' Set the elements per iteration when the two do not do the same work.';
+    for (const v of [A, B]) if (v.analysis.limits[0]?.kind === 'idiom') verdict.textContent += ` The hardware does not have the limit of ${v === A ? 'A' : 'B'}.`;
     if (A.cpu !== B.cpu) verdict.textContent += ' The two CPUs can run at different frequencies.';
     branch.textContent = breakEven();
   }

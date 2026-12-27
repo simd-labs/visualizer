@@ -29,6 +29,7 @@ const bound = (a, kind) => a.bounds.find((b) => b.kind === kind);
 const oneAccumulator = loop('vfmadd231ps (%rsi), %ymm15, %ymm0');
 const fourAccumulators = loop(repeat(4, (i) => `vfmadd231ps ${32 * i}(%rsi), %ymm15, %ymm${i}`));
 const memorySum = loop('movss (%rsi), %xmm0\naddss %xmm15, %xmm0\nmovss %xmm0, (%rsi)');
+const convert = (zero) => loop(`${zero}\nvcvtsi2sdq %rcx, %xmm0, %xmm0\nvmulsd %xmm0, %xmm0, %xmm1\nvmovsd %xmm1, (%rdi,%rcx,8)`);
 
 const checks = {
   'steady state: the warm-up does not count, and a period of 2 gives a half cycle'(m) {
@@ -181,6 +182,30 @@ const checks = {
     assert.deepEqual(a.limits, []);
     assert.ok(a.retry > 100);
   },
+  'an idiom breaks the chain: the limit is in the model only'(m) {
+    const a = m.analyze(mca(convert('vxorps %xmm0, %xmm0, %xmm0'), 'alderlake'));
+    // xor 1, convert 7
+    assert.deepEqual(a.limits.map((l) => l.kind), ['idiom']);
+    near(a.limits[0].cycles, 8, 'chain of the model');
+    assert.equal(a.limits[0].broken.to, 0);
+    assert.equal(a.limits[0].broken.register, 'XMM0');
+    near(bound(a, 'latency').cycles, 1, 'chain of the hardware');
+    // the model of Skylake breaks it, and a slower real limit hides it
+    assert.equal(bound(m.analyze(mca(convert('vxorps %xmm0, %xmm0, %xmm0'), 'skylake')), 'idiom'), undefined);
+    const slow = convert(`${repeat(12, (i) => `vpermps %ymm15, %ymm14, %ymm${i + 2}`)}\nvxorps %xmm0, %xmm0, %xmm0`);
+    assert.equal(bound(m.analyze(mca(slow, 'alderlake')), 'idiom'), undefined);
+  },
+  'no idiom: the chain is a real limit'(m) {
+    for (const zero of ['vxorps %xmm2, %xmm0, %xmm0', 'vandps %xmm0, %xmm0, %xmm0']) {
+      assert.deepEqual(m.analyze(mca(convert(zero), 'alderlake')).limits.map((l) => l.kind), ['latency'], zero);
+    }
+  },
+  'idioms: a mask keeps the dependency, and an unknown CPU has none'(m) {
+    const is = (text, cpu = 'alderlake') => m.isIdiom(text, cpu);
+    for (const yes of ['xorl\t%eax, %eax', 'subq\t%rcx, %rcx', 'pxor\t%xmm1, %xmm1', 'vpcmpeqd\t%ymm1, %ymm1, %ymm2', 'vpxord\t%zmm3, %zmm3, %zmm4']) assert.ok(is(yes), yes);
+    for (const no of ['xorl\t%eax, %ecx', 'andl\t%eax, %eax', 'xorl\t$1, %eax', 'nop', 'vpxord\t%zmm3, %zmm3, %zmm4 {%k1}', 'vpcmpeqd\t%zmm3, %zmm3, %k1', 'vpsubd\t(%rax), %ymm1, %ymm1']) assert.ok(!is(no), no);
+    assert.ok(!is('pxor\t%xmm1, %xmm1', 'silvermont'));
+  },
 };
 
 // one planted defect for each check: [text in src/analysis.js, wrong text]
@@ -207,6 +232,9 @@ const defects = {
   'room for more work: the dispatch slots end it before the units do': ['if (fits(mid)) low = mid;', 'if (!fits(mid)) low = mid;'],
   'a run without a period needs a long window': ['iterations >= 400', 'true'],
   'a short run is not settled and names a longer run': ['iterations >= needed', 'true'],
+  'an idiom breaks the chain: the limit is in the model only': ['edges.filter((e) => !idiom(e))', 'edges'],
+  'no idiom: the chain is a real limit': ['a === b && ', ''],
+  'idioms: a mask keeps the dependency, and an unknown CPU has none': ["!operands.includes('%k')", 'true'],
 };
 
 const source = readFileSync(new URL('../src/analysis.js', import.meta.url), 'utf8');

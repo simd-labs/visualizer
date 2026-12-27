@@ -175,7 +175,7 @@ let kept = null;
 
 function renderAnswer(model, json) {
   const a = model.analysis;
-  document.getElementById('headline').replaceChildren(...renderHeadline(a));
+  document.getElementById('headline').replaceChildren(...renderHeadline(a, model));
   document.getElementById('evidence').replaceChildren(renderBounds(a, model), renderFree(a, model), ...(a.complete && !a.limits.length ? [renderCandidates(a, model)] : []));
   document.getElementById('instructions').replaceChildren(renderInstructions(a, model));
   const cpuName = json.TargetInfo.CPUName;
@@ -642,7 +642,7 @@ function renderTimeline(model, host) {
 // The chain that limits the loop: one step for each result, along its latency
 // in the row that makes it and down to the row that uses it.
 function drawChain(model, root, cell, cellH) {
-  const chain = model.analysis.limits.find((l) => l.kind === 'latency')?.chain ?? [];
+  const chain = model.analysis.limits.find((l) => l.chain)?.chain ?? [];
   document.getElementById('chain-key').hidden = !chain.length;
   const n = model.instructions.length;
   const x = (cycle) => LEFT + cycle * cell;
