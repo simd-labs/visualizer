@@ -60,7 +60,7 @@ for (const cpu of CPUs) {
   test(`${cpu}: waiting tokens plus the +N badge equal the model's dispatched-not-issued count`, async ({ page }) => {
     await runNow(page, cpu);
     const triple = tripleOf(cpu);
-    const iters = await page.inputValue('#iterations');
+    const iters = 100; // the page's first run
     const { stdout } = run(exampleFor(triple), [`-mtriple=${triple}`, `-mcpu=${cpu}`, `-iterations=${iters}`, '-timeline', '-json', '-issue-events']);
     const model = buildModel(JSON.parse(stdout));
     const want = [];

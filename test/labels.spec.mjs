@@ -69,12 +69,11 @@ test('the gutter shows one number per line and scrolls with the text', async ({ 
 test('a znver4 run labels tokens, rows and the flow list as iteration:mnemonic:line', async ({ page }) => {
   await page.goto('/');
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#flow svg')).toHaveCount(1);
 
-  const { Instructions: instructions, LoopBoundsView: { Lines: lines } } = (await exampleJson(3)).CodeRegions[0];
+  const { Instructions: instructions, LoopBoundsView: { Lines: lines } } = (await exampleJson(100)).CodeRegions[0];
   const labelOf = (iter, instr) => `${iter}:${mne(instructions[instr])}:${lines[instr]}`;
 
   // instruction 0 of iteration 0: movups on the example's line 4, in flight at cycle 0

@@ -337,9 +337,9 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
   /* the editor fills its pane and scrolls inside it */
   #run-form { display: flex; flex-direction: column; scrollbar-gutter: auto; background: var(--surface); }
   .controls { order: -1; flex-direction: row; flex-wrap: wrap; align-items: flex-end; min-width: 0; }
-  .cpu-field { flex: 1 1 6rem; }
+  .cpu-field { flex: 1 1 100%; }
   .field :is(select, input) { width: 100%; }
-  .field:not(.cpu-field) { flex: 0 1 6rem; }
+  .code-field { flex: 1 1 12rem; }
   .controls, .asm-col > p { flex: none; }
   .asm-col { flex: 1; min-height: 9rem; }
   .asm-wrap { flex: 1; min-height: 0; }
@@ -386,6 +386,7 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
 #headline { flex: 1 1 20rem; }
 .cycles, .limit, .verdict { font-size: 1rem; }
 .cycles strong { font-size: 2rem; line-height: 1.1; }
+.figures { display: flex; flex-wrap: wrap; gap: 0 2rem; }
 #evidence, #scope-body { display: grid; gap: 0.75rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr)); align-items: start; }
 #evidence h3 { margin-top: 0; }
 #evidence ul, #scope-body ul { padding-left: 1.25rem; }

@@ -182,6 +182,27 @@ export function isIdiom(text, cpu) {
     && IDIOMS.has(mnemonic.startsWith('v') ? mnemonic.slice(1) : mnemonic) && !UNKNOWN_IDIOMS.has(cpu);
 }
 
+// The longest path through the edges inside one iteration, in cycles from the first issue to the
+// last result, and the cycles of each of its instructions. Such an edge goes down the program.
+export function longestPath(info, edges) {
+  const at = info.map(() => 0);
+  const via = info.map(() => null);
+  for (const e of edges.filter((d) => d.distance === 0).sort((x, y) => x.to - y.to)) {
+    if (at[e.from] + e.latency > at[e.to]) [at[e.to], via[e.to]] = [at[e.from] + e.latency, e];
+  }
+  const ends = info.map((e, i) => at[i] + e.Latency);
+  const cycles = Math.max(...ends);
+  const steps = [];
+  let leave = null;
+  for (let k = ends.indexOf(cycles); k !== undefined; k = leave?.from) {
+    // a consumer can read late, so its step is shorter than the latency of its write
+    const late = via[k] ? via[k].write - via[k].latency : 0;
+    steps.unshift({ instruction: k, cycles: (leave ? leave.write : info[k].Latency) - late });
+    leave = via[k];
+  }
+  return { cycles, steps };
+}
+
 // The width that dispatch has on the CPU: nop instructions per cycle, from the
 // throughput that uops.info measured (simdref 0.0.21, 2026-12-27). null: a nop
 // does not measure it, because it needs a unit (core2, nehalem, westmere), two
@@ -194,7 +215,10 @@ const MEASURED_WIDTH = new Map(Object.entries({
   core2: null, nehalem: null, westmere: null, znver4: null, znver2: null, goldmont: null, 'goldmont-plus': null, tremont: null,
 }));
 
-export function analyze(json) {
+// `block`: the runs are independent, so no register result goes from one run to the next.
+// `alone` is a run of one iteration. Without it, iteration 0 of `json` gives the latency, and there
+// a later iteration can take a unit first.
+export function analyze(json, { block = false, alone = null } = {}) {
   const alias = json.SimulationParameters?.['-noalias'] === false;
   const region = json.CodeRegions[0];
   const s = region.SummaryView;
@@ -214,7 +238,8 @@ export function analyze(json) {
 
   const cpu = json.TargetInfo.CPUName;
   const bounds = [{ kind: 'dispatch', cycles: info.length ? dispatchBound(info.map((e) => e.NumMicroOpcodes), s.DispatchWidth) : uops / s.DispatchWidth }];
-  const all = view ? [...view.Dependencies, ...(alias ? memoryEdges(info) : [])] : [];
+  const model = view ? [...view.Dependencies, ...(alias ? memoryEdges(info) : [])] : [];
+  const all = block ? model.filter((e) => e.distance === 0 || e.register === 'memory') : model;
   const idiom = (e) => isIdiom(region.Instructions[e.to], cpu);
   const edges = all.filter((e) => !idiom(e));
   if (view) {
@@ -260,7 +285,18 @@ export function analyze(json) {
     return { operands, unit };
   });
 
+  // one iteration alone: from its first issue to its last result
+  const first = (alone?.CodeRegions[0].TimelineView.TimelineInfo ?? rows).slice(0, n);
+  const latency = first.length === n ? Math.max(...first.map((r) => r.CycleExecuted)) - Math.min(...first.map((r) => r.CycleIssued)) : null;
+  // the chain that the runs of a block make when each one needs the result of the one before
+  const serial = block && view ? latencyBound(n, model.filter((e) => !idiom(e))) : null;
+
   return {
+    block,
+    latency,
+    alone: alone !== null,
+    path: view && info.length ? longestPath(info, all) : null,
+    serial: serial && serial.cycles > cycles * (1 + TOLERANCE) ? serial : null,
     cycles,
     steady,
     settled,

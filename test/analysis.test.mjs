@@ -50,7 +50,56 @@ const same = (n) => `With the measured values of simdref this limit changes by l
 const NOTHING = 'simdref has no measured value to compare with this limit.';
 const other = (values, cycles) => `Check these values of the model first, simdref has other measured values: ${values}. With the measured values the loop needs at least ${cycles} cycles.`;
 
+// the page's way: the latency from a run of one iteration
+const analyzed = (m, asm, cpu, { args, block = false } = {}) => m.analyze(mca(asm, cpu, args), { block, alone: mca(asm, cpu, args, 1) });
+
 const checks = {
+  'latency: one instruction alone takes its latency'(m) {
+    for (const [text, cpu] of [['vfmadd231ps %ymm15, %ymm14, %ymm0', 'znver4'], ['vmovups (%rsi), %ymm0', 'skylake'], ['imulq %rax, %rbx', 'alderlake'],
+      ['ldr q0, [x0]', 'cortex-a55'], ['fmul v0.4s, v1.4s, v2.4s', 'neoverse-v2']]) {
+      const a = analyzed(m, `${text}\n`, cpu, { block: true });
+      assert.equal(a.latency, a.info[0].Latency, `${text} on ${cpu}`);
+    }
+  },
+  'latency: a later iteration does not count, also when it takes the divider first'(m) {
+    const asm = 'vdivsd %xmm1, %xmm2, %xmm3\nvdivsd %xmm3, %xmm4, %xmm5\n';
+    assert.equal(analyzed(m, asm, 'znver4', { block: true }).latency, 26);
+    // a dropped file has no run of one iteration
+    assert.equal(m.analyze(mca(asm, 'znver4')).latency, 28);
+  },
+  'latency: unknown when a file does not have the whole first iteration'(m) {
+    const json = structuredClone(mca('imulq %rax, %rbx\nimulq %rbx, %rcx\n', 'znver4'));
+    json.CodeRegions[0].TimelineView.TimelineInfo.length = 1;
+    assert.equal(m.analyze(json).latency, null);
+  },
+  'longest path: a late read makes a step shorter, and no edge of the next iteration is on it'(m) {
+    // 0 writes in 5 cycles and 1 reads 2 late; 2 is alone and slower than 0; the edge of distance 1 is no part
+    const info = [{ Latency: 5 }, { Latency: 4 }, { Latency: 6 }];
+    const edges = [{ from: 0, to: 1, distance: 0, write: 5, latency: 3 }, { from: 0, to: 2, distance: 1, write: 5, latency: 50 }];
+    assert.deepEqual(m.longestPath(info, edges), { cycles: 7, steps: [{ instruction: 0, cycles: 5 }, { instruction: 1, cycles: 2 }] });
+  },
+  'longest path: three multiplies in a row make the latency'(m) {
+    const a = analyzed(m, 'imulq %rax, %rbx\naddq %rsi, %rdi\nimulq %rbx, %rcx\nimulq %rcx, %rdx\n', 'znver4', { block: true });
+    assert.deepEqual([a.latency, a.path], [9, { cycles: 9, steps: [0, 2, 3].map((instruction) => ({ instruction, cycles: 3 })) }]);
+  },
+  'a block has no register edge to the next run, and its memory edges stay'(m) {
+    const a = m.analyze(mca(memorySum, 'skylake', ['-noalias=false']), { block: true });
+    assert.deepEqual(a.edges.filter((e) => e.distance && e.register !== 'memory'), []);
+    assert.ok(a.edges.some((e) => e.distance && e.register === 'memory'), 'no memory edge to the next run');
+    assert.equal(bound(m.analyze(mca(oneAccumulator, 'znver4'), { block: true }), 'latency').cycles, 0);
+    assert.equal(bound(m.analyze(mca(oneAccumulator, 'znver4')), 'latency').cycles, 4);
+  },
+  'independent runs: the ports set the throughput of a multiply-add, and the chain of a loop body stays visible'(m) {
+    const body = 'vfmadd231ps (%rsi), %ymm15, %ymm0\n';
+    const a = analyzed(m, body, 'znver4', { args: ['-independent-iterations'], block: true });
+    near(a.cycles, 0.5, 'cycles per run');
+    assert.equal(a.latency, 11);
+    assert.equal(a.serial.cycles, 4);
+    // no chain that is slower than the block: no line
+    const shuffles = 'addq $32, %rsi\nvpermps %ymm15, %ymm14, %ymm0\nvpermps %ymm15, %ymm14, %ymm1\nvpermps %ymm15, %ymm14, %ymm2\n';
+    assert.equal(analyzed(m, shuffles, 'skylake', { args: ['-independent-iterations'], block: true }).serial, null);
+    assert.equal(analyzed(m, body, 'znver4').serial, null);
+  },
   'steady state: the warm-up does not count, and a period of 2 gives a half cycle'(m) {
     // 40 iterations of warm-up at 9 cycles, then 3 and 4 cycles in turn
     const retired = [0];
@@ -370,6 +419,13 @@ const checks = {
 
 // one planted defect for each check: [text in the module, wrong text, the file when it is not analysis.js]
 const defects = {
+  'latency: one instruction alone takes its latency': ['r.CycleIssued)) : null', 'r.CycleDispatched)) : null'],
+  'latency: a later iteration does not count, also when it takes the divider first': ['alone?.CodeRegions', 'null?.CodeRegions'],
+  'latency: unknown when a file does not have the whole first iteration': ['first.length === n ?', 'first.length ?'],
+  'longest path: a late read makes a step shorter, and no edge of the next iteration is on it': ['d.distance === 0', 'true'],
+  'longest path: three multiplies in a row make the latency': ['> at[e.to]) [', '< 0) ['],
+  'a block has no register edge to the next run, and its memory edges stay': ["e.distance === 0 || e.register === 'memory'", 'true'],
+  'independent runs: the ports set the throughput of a multiply-add, and the chain of a loop body stays visible': ['serial.cycles > cycles * (1 + TOLERANCE)', 'serial.cycles > 0'],
   'steady state: the warm-up does not count, and a period of 2 gives a half cycle': ['Math.floor(retired.length / 2)', '1'],
   'steady state: an odd window of a loop with a period is exact': ['s === steps[i - p]', 'false'],
   'dispatch bound counts micro-ops, not instructions': ['let rest = u;', 'let rest = 1;'],
@@ -412,7 +468,7 @@ const defects = {
   'simdref check: the noise of a measured loop is no difference': ['const NOISE = 1.25;', 'const NOISE = 1;', 'answer.js'],
   'simdref check: a change below 10% is not named': ['const MATTERS = 1.1;', 'const MATTERS = 1.02;', 'answer.js'],
   'simdref check: the time on the divider is not the time on the port': ['- mca.rthroughput) < 1e-6', '- mca.rthroughput) < 1e6', 'answer.js'],
-  'simdref check: a loop of one cycle has no better value': [', Math.min(before, 1))', ')', 'answer.js'],
+  'simdref check: a loop of one cycle has no better value': [': Math.min(before, 1))', ': 0)', 'answer.js'],
   'simdref check: the measured loop of a jump has the cost of its target': ["['j', 'call', 'ret']", "['call', 'ret']", 'answer.js'],
   'simdref check: without a measured value the line says only that': ["ref?.kind !== 'measured'", '!ref', 'answer.js'],
   'results: each wait for operands ends with the last result that it needs': ['- e.distance * n + e.from', '+ e.from', 'model.js'],

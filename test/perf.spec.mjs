@@ -174,7 +174,7 @@ const tasks = {
 
   async 'T5 a branch or no branch: the rate of mispredicted branches that decides'(page) {
     await run(page, withBranch, 'alderlake');
-    expect(await text(page, '#scope-body')).toContain('This loop has 1 inner branch. The model runs each line in order and never mispredicts. Its table gives 14 cycles');
+    expect(await text(page, '#scope-body')).toContain('This loop has 1 inner branch. The model runs each line one time, so the lines on both sides of an inner branch count, and it never mispredicts. Its table gives 14 cycles');
     await press(page, '#keep');
     await run(page, withoutBranch, 'alderlake');
     // the multiply chain needs 3 cycles, the branch version 1: a lead of 2 cycles, 2 / 14 = 14.29%
@@ -466,7 +466,7 @@ async function arrange(page, size = wide) {
 Object.assign(tasks, {
   async 'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline'(page) {
     const tabs = () => page.locator('.tab').allTextContents();
-    const first = ['Assembly', 'What limits the loop', 'CPU flow', 'Timeline', 'Instructions', 'Not in the model'];
+    const first = ['Assembly', 'Throughput and latency', 'CPU flow', 'Timeline', 'Instructions', 'Not in the model'];
     expect(await tabs()).toEqual(first);
     await expect(page.locator('#cycle-bar')).toBeHidden();
     await run(page, oneAccumulator);
@@ -661,7 +661,7 @@ Object.assign(tasks, {
     await dragTab(page, 'timeline-panel', answer.x + 300, answer.bottom - 20);
     await dragTab(page, 'run-form', answer.right - 40, answer.y + 100);
     await page.locator('.splitter.is-col').press('ArrowUp');
-    await page.getByRole('button', { name: 'Close: What limits the loop' }).click();
+    await page.getByRole('button', { name: 'Close: Throughput and latency' }).click();
     const changed = await inView(page);
     expect(Object.keys(changed)).toEqual(['run-form', 'flow-panel', 'timeline-panel']);
     expect(changed['run-form'][0]).toBeGreaterThan(changed['flow-panel'][2]);

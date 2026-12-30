@@ -60,7 +60,7 @@ test('every input control border is at least 3:1 in both themes', async ({ page 
       return {
         asm: pick(document.querySelector('.asm-wrap'), cs(document.querySelector('.asm-wrap')).backgroundColor),
         cpu: pick(document.getElementById('cpu'), cs(document.getElementById('cpu')).backgroundColor),
-        iterations: pick(document.getElementById('iterations'), cs(document.getElementById('iterations')).backgroundColor),
+        code: pick(document.getElementById('code'), cs(document.getElementById('code')).backgroundColor),
         drop: pick(document.getElementById('drop'), bar),
         theme: pick(document.getElementById('theme-toggle'), bar),
         headerDropBgIsGradient: header !== 'none',
@@ -84,7 +84,7 @@ test('every input control border is at least 3:1 in both themes', async ({ page 
     };
     check('asm textarea', pairs.asm.edge, pairs.asm.bg);
     check('cpu select', pairs.cpu.edge, pairs.cpu.bg);
-    check('iterations', pairs.iterations.edge, pairs.iterations.bg);
+    check('code select', pairs.code.edge, pairs.code.bg);
     for (const end of ends) {
       check('open-file button', pairs.drop.edge, end);
       check('theme toggle', pairs.theme.edge, end);

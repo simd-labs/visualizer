@@ -4,8 +4,9 @@ import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
 import { analyze, limitRows } from './analysis.js';
+import { codeChoices, markLoop } from './code.js';
 import { initLayout } from './layout.js';
-import { el, modelCheck, renderHeadline, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare } from './answer.js';
+import { el, modelCheck, renderHeadline, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
 
 const file = document.getElementById('file');
 const err = document.getElementById('error');
@@ -41,12 +42,29 @@ function markLimit(lines) {
   for (const d of gutter.children) d.classList.toggle('is-limit', lines.includes(+d.dataset.line));
 }
 asm.addEventListener('input', () => {
-  refreshGutter();
+  textChanged();
   markLimit([]);
 });
 asm.addEventListener('scroll', () => (gutter.scrollTop = asm.scrollTop));
 const cpu = document.getElementById('cpu');
-const iterations = document.getElementById('iterations');
+// The select `Code` lists what the text can be. A choice of the user stays while its entry does.
+const codeSelect = document.getElementById('code');
+const ITERATIONS = 100; // of the first run, which draws the timeline
+let choices = [];
+let chosen = null;
+function textChanged() {
+  refreshGutter();
+  choices = codeChoices(asm.value);
+  if (!choices.some((c) => c.name === chosen)) chosen = null;
+  codeSelect.replaceChildren(...choices.map((c) => new Option(c.name)));
+  codeSelect.value = chosen ?? choices.find((c) => c.fallback).name;
+}
+// another program, not an edit: the choice of the last one is not for this one
+function newText(text) {
+  asm.value = text;
+  chosen = null;
+  textChanged();
+}
 const runBtn = document.getElementById('run');
 const empty = document.getElementById('empty');
 const emptyLabel = document.getElementById('empty-label');
@@ -55,8 +73,7 @@ const alias = document.getElementById('alias');
 let shownModel = null;
 let noticeBase = ''; // the timeline note's fixed part; renderTimeline appends the visible range
 // the default CPU is znver4, so the box starts with the x86 example; the user presses Run
-asm.value = EXAMPLES.x86_64;
-refreshGutter();
+newText(EXAMPLES.x86_64);
 
 // The caption names the example while the box holds one, unedited. A file
 // load is the user's own asm, so only direct edits and file loads hide it.
@@ -99,8 +116,8 @@ function refreshRunBtn() {
   else runBtn.textContent = 'Run';
   // the card mirrors the button: no "press Run" while Run is disabled
   if (mcaFailed) emptyLabel.textContent = 'llvm-mca failed to load. Drop a .s or llvm-mca JSON file on the page instead.';
-  else if (!mcaReady) emptyLabel.textContent = 'Paste an assembly loop or drop a .s file; Run starts once llvm-mca is ready.';
-  else emptyLabel.textContent = 'Paste an assembly loop and press Run, or drop a .s or llvm-mca JSON file on the page.';
+  else if (!mcaReady) emptyLabel.textContent = 'Paste assembly or drop a .s file; Run starts once llvm-mca is ready.';
+  else emptyLabel.textContent = 'Paste assembly and press Run, or drop a .s or llvm-mca JSON file on the page.';
 }
 refreshRunBtn(); // the loading state must be right before the first progress tick
 
@@ -148,7 +165,8 @@ function show(model, json) {
     const cap = model.cycleCut
       ? `llvm-mca's cycle cap (default 80) cut the timeline. ${why}`
       : `llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. ${why}`;
-    const range = model.iters === 0 ? 'no iterations' : `iterations 0-${model.iters - 1}`;
+    const pass = per(model.analysis);
+    const range = model.iters === 0 ? `no ${pass}s` : `${pass}s 0-${model.iters - 1}`;
     noticeBase = `Showing ${range} of ${model.total}. Rows past the box: scroll it.`;
     notice.textContent = noticeBase;
     // the cap details sit collapsed so the chart stays near its heading; a
@@ -162,6 +180,9 @@ function show(model, json) {
   empty.hidden = true;
   out.hidden = false;
   shownModel = model;
+  // the static texts of index.html
+  for (const e of document.querySelectorAll('.per')) e.textContent = per(model.analysis);
+  for (const e of document.querySelectorAll('.code-word')) e.textContent = codeWord(model.analysis);
   readPalette();
   renderAnswer(model, json);
   // draw after unhiding: the timeline sizes its columns from the box's laid-out width
@@ -182,7 +203,7 @@ function renderAnswer(model, json) {
   document.getElementById('instructions').replaceChildren(renderInstructions(a, model));
   const cpuName = json.TargetInfo.CPUName;
   const triple = json.SimulationParameters?.['-mtriple'];
-  document.getElementById('scope-body').replaceChildren(...renderScope(a, model, triple && { triple, cpu: cpuName }));
+  document.getElementById('scope-body').replaceChildren(...renderScope(a, model, triple && { triple, cpu: cpuName, marked: model.marked }));
   document.getElementById('alias-field').hidden = !model.fromAsm || !a.info.some((e) => e.mayStore) || !a.info.some((e) => e.mayLoad);
   markLimit(model.fromAsm ? [...limitRows(a)].map((k) => model.lines?.[k]) : []);
   // the same instructions keep the count that the user set, new ones do not have it
@@ -271,13 +292,9 @@ async function runAsm() {
     if (asm.value.trim() === '') throw new Error('Paste assembly or drop a .s file first');
     const sel = cpu.selectedOptions[0];
     if (!sel) throw new Error('Pick a CPU first');
-    const iters = Math.round(Number(iterations.value));
-    const min = +iterations.min;
-    const max = +iterations.max;
-    if (!Number.isInteger(iters) || iters < min || iters > max) {
-      throw new Error(`Iterations must be an integer between ${min} and ${max}`);
-    }
     const source = asm.value;
+    const code = choices.find((c) => c.name === codeSelect.value);
+    const marked = markLoop(source, code);
     const mca = async (n, more = []) => {
       const args = [
         '-mtriple=' + sel.dataset.triple,
@@ -288,25 +305,29 @@ async function runAsm() {
         '-issue-events',
         '-loop-bounds',
         ...(alias.checked ? ['-noalias=false'] : []),
+        ...(code.block ? ['-independent-iterations'] : []),
         ...more,
       ];
-      const r = await runMca(source, args);
+      const r = await runMca(marked, args);
       if (gen !== loadGen) return null;
       if (r.exit !== 0 || r.stdout === '') throw new Error(r.stderr.trim() || `llvm-mca exited with ${r.exit}`);
       return JSON.parse(r.stdout);
     };
     out.hidden = true;
-    const json = await mca(iters);
+    const json = await mca(ITERATIONS);
     if (!json) return;
     const model = modelOf(json, source);
     model.fromAsm = true;
+    model.marked = marked !== source;
+    const alone = await mca(1, ['-timeline-max-cycles=0']);
+    if (!alone) return;
     // the first run draws the timeline; longer ones, with each row, find the steady state
-    model.analysis = analyze(json);
+    model.analysis = analyze(json, { ...code, alone });
     while (model.analysis.retry) {
       const n = model.analysis.retry;
       const longer = await mca(n, [`-timeline-max-iterations=${n}`, '-timeline-max-cycles=0', '-dispatch-stats']);
       if (!longer) return;
-      model.analysis = analyze(longer);
+      model.analysis = analyze(longer, { ...code, alone });
     }
     show(model, json);
   } catch (e) {
@@ -332,8 +353,7 @@ async function loadSource(f) {
     loadText(text);
     return;
   }
-  asm.value = text;
-  refreshGutter();
+  newText(text);
   refreshAsmCaption();
   requestAsm();
 }
@@ -352,19 +372,23 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !runBtn.disabled) requestAsm();
 });
 alias.addEventListener('change', () => requestAsm());
+codeSelect.addEventListener('change', () => {
+  chosen = codeSelect.value;
+  requestAsm();
+});
 // the selected CPU's example; before cpus.json loads, the default znver4's
 const selectedExample = () => exampleFor(cpu.selectedOptions[0]?.dataset.triple ?? 'x86_64');
 document.getElementById('example').addEventListener('click', () => {
-  asm.value = selectedExample();
-  refreshGutter();
+  newText(selectedExample());
   refreshAsmCaption();
   requestAsm();
 });
 // A CPU change swaps in its architecture's example, unless the box holds the user's own asm.
+// An answer for the CPU before it must not stay beside the new name.
 cpu.addEventListener('change', () => {
-  if (asm.value.trim() === '' || Object.values(EXAMPLES).includes(asm.value)) asm.value = selectedExample();
-  refreshGutter();
+  if (asm.value.trim() === '' || Object.values(EXAMPLES).includes(asm.value)) newText(selectedExample());
   refreshAsmCaption();
+  if (shownModel?.fromAsm) requestAsm();
 });
 asm.addEventListener('input', () => {
   // an edit replaces any queued run of a file dropped while loading
@@ -468,7 +492,7 @@ for (const stage of Object.keys(STAGES)) {
 {
   // row labels carry the same format the flow legend defines
   const item = document.createElement('span');
-  item.textContent = 'rows: iteration:mnemonic:line, as in the CPU flow';
+  item.append('rows: ', el('span', { className: 'per', textContent: 'iteration' }), ':mnemonic:line, as in the CPU flow');
   legend.append(item);
 }
 
@@ -549,7 +573,8 @@ const label = (name) => name.replace(/[\u0000-\u001f]/g, (c) => c.charCodeAt(0))
 const withLabel = (model, iter, instr, rest) => `${model.instructions[instr]} (${instanceLabel(model, iter, instr)})\n${rest}`;
 const unitName = (model, u) => model.units[u].name;
 const unitRef = (model, u) => `${model.units[u].name} (${label(model.resources[u])})`;
-const rowName = (model, i) => (i === model.instructions.length ? 'total/iter' : model.instructions[i]);
+const totalName = (model) => (model.analysis.block ? 'total/run' : 'total/iter');
+const rowName = (model, i) => (i === model.instructions.length ? totalName(model) : model.instructions[i]);
 
 // Row height of the last timeline draw; the simdref column aligns to it.
 let timelineCellH = 0;
@@ -567,7 +592,7 @@ function renderTimeline(model, host, scroll = [0, 0]) {
   const stats = document.getElementById('run-stats');
   stats.hidden = false;
   // short on purpose: it shares the heading's line down to 800px
-  stats.textContent = `With the warm-up: ${(model.summary.TotalCycles / model.summary.Iterations).toFixed(2)} c/iter, IPC ${model.summary.IPC.toFixed(2)}`;
+  stats.textContent = `With the warm-up: ${(model.summary.TotalCycles / model.summary.Iterations).toFixed(2)} c/${model.analysis.block ? 'run' : 'iter'}, IPC ${model.summary.IPC.toFixed(2)}`;
   if (model.rows.length === 0) {
     host.textContent = 'No instruction retired within the cycle cap, so there is no timeline to draw. Raise the cycle limit when producing the JSON.';
     renderBusy(model);
@@ -859,7 +884,7 @@ function renderHeatmap(model, host) {
       rect.appendChild(svg('title', {})).textContent = `${rowName(model, i)}, ${unitRef(model, j)}: ${v.toFixed(2)}`;
       root.appendChild(rect);
     });
-    const rowText = i === model.instructions.length ? 'total/iter' : `instr ${i}`;
+    const rowText = i === model.instructions.length ? totalName(model) : `instr ${i}`;
     const rowLabel = svg('text', { class: 'rowlabel', x: UNIT_COL - 4, y: labelRow + i * CELL + CELL - 1, 'font-size': FONT, 'text-anchor': 'end' });
     rowLabel.textContent = rowText;
     root.appendChild(rowLabel);
@@ -874,9 +899,9 @@ function renderHeatmap(model, host) {
   });
   // the pressure scale: a labelled horizontal line under the row labels,
   // below their depth, clear of the grid and of the "total/iter" label
-  const rowLabelW = Math.max('total/iter'.length * 0.62 * FONT, 56);
+  const rowLabelW = Math.max(totalName(model).length * 0.62 * FONT, 56);
   const scale = svg('text', { class: 'heat-scale', x: rowLabelW + 8, y: labelRow + model.matrix.length * CELL + 14, 'font-size': FONT, fill: FLOW_COLORS.muted });
-  scale.textContent = `pressure per iteration: 0 to ${fmt(max)}`;
+  scale.textContent = `pressure per ${per(model.analysis)}: 0 to ${fmt(max)}`;
   root.appendChild(scale);
   // a cell prints its value: fmt rounds to 2 decimals, and a value still too
   // wide drops a decimal (the text table under the SVG keeps full precision)
@@ -1502,7 +1527,7 @@ function table(host, head, body) {
 function renderTables(model) {
   table(
     document.getElementById('timeline-table'),
-    ['Iteration', 'Instr', 'Asm', 'Dispatched', 'Ready', 'Issued', 'Executed', 'Retired'],
+    [model.analysis.block ? 'Run' : 'Iteration', 'Instr', 'Asm', 'Dispatched', 'Ready', 'Issued', 'Executed', 'Retired'],
     model.rows.map((r) => [r.iter, r.instr, model.instructions[r.instr], r.dispatched, r.ready, r.issued, r.executed, r.retired])
   );
   table(

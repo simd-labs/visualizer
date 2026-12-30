@@ -1,33 +1,54 @@
 # simd-labs visualizer
 
-A static web page that runs llvm-mca on an assembly loop and shows what limits
-the loop, by how much, and where the CPU has free capacity. Under the answer it
-draws the pipeline timeline (dispatched, ready, issued, executed, retired per
-instruction and iteration). It also draws a JSON file of llvm-mca.
+A static web page that runs llvm-mca on a piece of assembly and shows its
+throughput, its latency, what limits it, and where the CPU has free capacity.
+Under the answer it draws the pipeline timeline (dispatched, ready, issued,
+executed, retired per instruction and iteration). It also draws a JSON file of
+llvm-mca.
 
 ## Generating input
 
-The page can also analyze a loop directly: paste assembly, or drop a `.s`
-file, pick a CPU from the list (filled from `cpus.json`) and an iteration
-count, and hit Run. llvm-mca runs as WASM in a Web Worker, so the page stays
+The page can also analyze assembly directly: paste it, or drop a `.s`
+file, pick a CPU from the list (filled from `cpus.json`) and hit Run. llvm-mca
+runs as WASM in a Web Worker, so the page stays
 responsive; the ~12 MB binary downloads on page load and the Run button shows
-progress until it is ready. A click on Run, or Ctrl+Enter, starts two kinds of
-runs. The first one draws the timeline: it passes `-mtriple <group> -mcpu <cpu>
--iterations <n> -timeline -json -issue-events -loop-bounds`, keeps at most 10
-iterations, and the page shows a notice when the cap cuts the output. The next
-ones find the steady state: they add `-dispatch-stats` and more iterations until
-the loop repeats.
+progress until it is ready. A click on Run, or Ctrl+Enter, starts the runs. The
+first one draws the timeline: it passes `-mtriple <group> -mcpu <cpu>
+-iterations=100 -timeline -json -issue-events -loop-bounds`, keeps at most 10
+iterations, and the page shows a notice when the cap cuts the output. One run of
+`-iterations=1` gives the latency. More runs find the steady state: they add
+`-dispatch-stats` and more iterations until it repeats.
+
+### Loop or block
+
+A loop is code with a jump back to a label. A block is code without such a jump. The select
+`Code` lists what the page finds in the text, for x86 (AT&T and Intel), AArch64 and RISC-V:
+
+- `Loop, lines 3 to 9`, one entry for each loop. The default is the longest loop with no loop
+  in it. The page puts `LLVM-MCA-BEGIN` and `LLVM-MCA-END` comments around a loop that is only
+  a part of the text. One pass is an iteration, and it waits for the results of the one before.
+- `All lines, as a block`, the default when there is no loop. One pass is a run. The runs are
+  independent: the page passes `-independent-iterations`, an option of its own llvm-mca.
+- `All lines, as a loop body`, for a body that you pasted without its jump.
+- With `LLVM-MCA-BEGIN` comments in the text, the marked lines, as a loop or as a block.
 
 The page opens with an x86 SSE2 example loop for znver4 in the box (src/examples.js);
 Run starts it. A change of CPU puts in the example for that CPU's architecture
-(AArch64 AdvSIMD, RV64I), unless the box holds the user's own asm. The empty
-page's button runs the selected CPU's example. A header button switches light and dark mode; the choice is kept in
+(AArch64 AdvSIMD, RV64I), unless the box holds the user's own asm. After the first
+run, a change of CPU or `Code` runs again. The empty page's button runs the selected
+CPU's example. A header button switches light and dark mode; the choice is kept in
 localStorage, and without one the page follows the system setting.
 
 ### The answer
 
-- `Cycles per iteration` is the mean distance between retired iterations after
-  the warm-up. The headline names the limit and what the loop still needs without it.
+- `Cycles per iteration` (or per run) is the throughput: the mean distance between retired
+  iterations after the warm-up. The headline names the limit and what the code still needs without it.
+- `Cycles latency` is one iteration (or run) alone, from its first issue to its last result.
+  For a JSON file it is the first iteration, which shares the units with the next ones.
+  The page names the longest path of dependencies inside one iteration, and the cycles that
+  dispatch and units add to it.
+- For a block that is slower when each run needs the result of the one before, a line gives
+  that number and the chain.
 - `Without it` is the highest bound when the instructions that fill the units, or the
   dependencies of the chain, are gone. A second equal chain stays.
 - `Dependency chain` is the slowest cycle of dependencies: its latency divided by
@@ -35,11 +56,11 @@ localStorage, and without one the page follows the system setting.
   the timeline mark this chain.
 - `Execution units` is the largest work on a set of units divided by the number of
   units in the set.
-- `Dispatch` is the number of cycles to dispatch the micro-ops of one iteration.
+- `Dispatch` is the number of cycles to dispatch the micro-ops of one iteration or run.
 - A bound is the limit when it is within 2% of the cycles per iteration. At 90% or
   more, the page says "mostly". Below that, it says "not determined". In both cases
   it shows the candidates.
-- `Free capacity` is the count of dispatch slots and unit cycles that the loop does
+- `Free capacity` is the count of dispatch slots and unit cycles that the code does
   not use. The instruction table shows how many more copies of each line fit.
 - `Keep as A, then compare` keeps the result. The next run becomes B. Set the
   elements per iteration to compare loops with different unroll factors.

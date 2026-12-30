@@ -1,0 +1,120 @@
+// The loops of the text and the choices of the select `Code`. One rule for x86 (AT&T and Intel),
+// AArch64 and RISC-V: a token that ends in ':' is a label, and a jump back to one is a loop.
+
+// The statements of the text as { line, words }. `clean` has for each line whether it starts outside
+// a /* */ comment, so a marker can go there.
+function statements(text) {
+  const out = [];
+  const clean = [];
+  let comment = false;
+  text.split('\n').forEach((source, line) => {
+    clean.push(!comment);
+    let words = [];
+    let word = '';
+    const push = () => {
+      if (word) words.push(word);
+      word = '';
+    };
+    const end = () => {
+      push();
+      if (words.length) out.push({ line, words });
+      words = [];
+    };
+    for (let i = 0; i < source.length; i++) {
+      const [c, d] = [source[i], source[i + 1] ?? ' '];
+      if (comment) {
+        if (c === '*' && d === '/') [comment, i] = [false, i + 1];
+      } else if (c === '/' && d === '*') {
+        push();
+        [comment, i] = [true, i + 1];
+      } else if ((c === '/' && d === '/') || (c === '#' && ((!word && !words.length) || !'-:0123456789'.includes(d)))) {
+        break; // '#16' and '#:lo12:' are AArch64 immediates
+      } else if (c === '"') {
+        const close = source.indexOf('"', i + 1);
+        i = close < 0 ? source.length : close;
+      } else if (c === ';') end();
+      else if (c === ' ' || c === '\t' || c === '\r' || c === ',') push();
+      else {
+        word += c;
+        if (c === ':' && !words.length) push(); // "1:j 1b"
+      }
+    }
+    end();
+  });
+  return { list: out, clean };
+}
+
+const JUMPS = ['j', 'b', 'cb', 'tb', 'loop', 'c.b', 'c.j'];
+const CALLS = ['bl', 'jal', 'c.jal'];
+const isJump = (m) => JUMPS.some((start) => m.startsWith(start)) && !CALLS.includes(m);
+
+// The lines (from 0) of each instruction and of each loop { from: label line, to: jump line }.
+export function parseAsm(text) {
+  const { list, clean } = statements(text);
+  const labels = new Map(); // name: the statements and lines that define it, in order
+  const known = new Set();
+  const instructions = [];
+  const jumps = [];
+  list.forEach(({ line, words }, at) => {
+    let i = 0;
+    for (; i < words.length && words[i].endsWith(':'); i++) {
+      const name = words[i].slice(0, -1);
+      labels.set(name, [...(labels.get(name) ?? []), { at, line }]);
+    }
+    const [mnemonic, ...operands] = words.slice(i);
+    // a directive or an assignment is no instruction
+    if (!mnemonic || mnemonic.startsWith('.') || mnemonic.includes('=') || operands[0] === '=') return;
+    instructions.push(line);
+    if (isJump(mnemonic.toLowerCase())) jumps.push({ at, line, operands });
+  });
+  for (const name of labels.keys()) known.add(name);
+  // "1b" is the last label 1 before the jump, "1f" the next one
+  const numeric = (t) => (t.endsWith('b') || t.endsWith('f')) && known.has(t.slice(0, -1)) && String(Number(t.slice(0, -1))) === t.slice(0, -1);
+  const loops = [];
+  for (const { at, line, operands } of jumps) {
+    const target = operands.find((t) => known.has(t) || numeric(t));
+    if (target === undefined || (!known.has(target) && target.endsWith('f'))) continue;
+    const label = labels.get(known.has(target) ? target : target.slice(0, -1)).findLast((l) => l.at <= at);
+    if (label && !loops.some((l) => l.from === label.line && l.to === line)) loops.push({ from: label.line, to: line });
+  }
+  return { instructions, loops: loops.sort((a, b) => a.from - b.from || a.to - b.to), clean };
+}
+
+// The entries of the select: { name, block, fallback }, `fallback` for the default. A loop that is
+// only a part of the text has the lines of its markers { begin, end }.
+export function codeChoices(text) {
+  const { instructions, loops, clean } = parseAsm(text);
+  const lines = text.split('\n');
+  const first = lines.findIndex((l) => l.includes('LLVM-MCA-BEGIN'));
+  if (first >= 0) {
+    // the usual marked text is a loop body without its jump: llvm-mca repeats the marked lines
+    return [
+      { name: 'Marked lines, as a loop', block: false, fallback: true },
+      { name: 'Marked lines, as a block', block: true, fallback: false },
+    ];
+  }
+  const inside = (l) => instructions.filter((i) => i >= l.from && i <= l.to).length;
+  const inner = loops.filter((l) => !loops.some((o) => o !== l && o.from >= l.from && o.to <= l.to));
+  const longest = inner.reduce((best, l) => (!best || inside(l) > inside(best) ? l : best), null);
+  const whole = loops.some((l) => inside(l) === instructions.length);
+  return [
+    ...loops.map((l) => {
+      const choice = { name: `Loop, lines ${l.from + 1} to ${l.to + 1}`, block: false, fallback: l === longest };
+      if (inside(l) === instructions.length) return choice;
+      const after = clean.findIndex((ok, i) => i > l.to && ok);
+      return { ...choice, begin: clean.lastIndexOf(true, l.from), end: after < 0 ? null : after };
+    }),
+    { name: 'All lines, as a block', block: true, fallback: !longest },
+    ...(whole ? [] : [{ name: 'All lines, as a loop body', block: false, fallback: false }]),
+  ];
+}
+
+// The text for llvm-mca: markers around the loop of a choice, on the same lines, so each line
+// keeps its number.
+export function markLoop(text, { begin, end }) {
+  if (begin === undefined) return text;
+  const lines = text.split('\n');
+  lines[begin] = `/* LLVM-MCA-BEGIN */ ${lines[begin]}`;
+  if (end !== null) lines[end] = `/* LLVM-MCA-END */ ${lines[end]}`;
+  return lines.join('\n');
+}

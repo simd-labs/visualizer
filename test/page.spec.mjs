@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { lookup } from '../src/unit-names.js';
 import { EXAMPLES } from '../src/examples.js';
+import { run as runMca } from '../wasm/run.mjs';
 
 // Layout constants from src/render.js; the position checks below depend on them.
 const CELL = 14;
@@ -36,11 +37,11 @@ function expectedRows(j) {
 
 // Rects in render order: row by row, then wait, exec, done when non-empty.
 // `lines` (1-based editor lines per instruction, or null) picks the label form.
-function expectedRects(j, lines = null) {
+function expectedRects(j, lines = null, cellH = CELL, cell = CELL) {
   const rects = [];
   const asm = j.CodeRegions[0].Instructions;
   for (const { iter, instr, e } of expectedRows(j)) {
-    const y = TOP + (iter * asm.length + instr) * CELL;
+    const y = TOP + (iter * asm.length + instr) * cellH;
     const spans = [
       [e.CycleDispatched, e.CycleIssued],
       [e.CycleIssued, e.CycleExecuted],
@@ -49,9 +50,9 @@ function expectedRects(j, lines = null) {
     spans.forEach(([a, b], k) => {
       if (b <= a) return;
       rects.push({
-        x: String(LEFT + a * CELL),
+        x: String(LEFT + a * cell),
         y: String(y),
-        width: String((b - a) * CELL),
+        width: String((b - a) * cell),
         stage: STAGES[k],
         title: `${asm[instr]} (${instLabel(asm, iter, instr, lines)})\n${STAGES[k]}: cycles ${a}-${b}`,
       });
@@ -401,14 +402,21 @@ test('first Tab lands on the file input', async ({ page }) => {
 
 // ---------------------------------------------------------------------------
 // Item 7: paste box, .s drop/pick, CPU dropdown, lazy WASM llvm-mca.
-// The fixture loop is the 4-instruction loop.s; iterations=3 matches the
-// committed fixtures. The inputs are the ones shared with wasm/fixture-cases.json.
+// The fixture loop is the 4-instruction loop.s. The page's first run has 100 iterations: the
+// reference for znver4 is the native fixture, the others come from the same llvm-mca build here.
 const ASM_CASES = [
-  { file: 'loop.s', json: 'znver4.json', cpu: 'znver4' },
-  { file: 'loop.s', json: 'skylake.json', cpu: 'skylake' },
-  { file: 'loop_a64.s', json: 'neoverse-v2.json', cpu: 'neoverse-v2' },
+  { file: 'loop.s', cpu: 'znver4' },
+  { file: 'loop.s', cpu: 'skylake' },
+  { file: 'loop_a64.s', cpu: 'neoverse-v2' },
 ];
 const readFixture = (name) => readFileSync(`test/fixtures/${name}`, 'utf8');
+function at100(file, cpu) {
+  if (file === 'loop.s' && cpu === 'znver4') return fixture('znver4-i100');
+  const triple = file === 'loop_a64.s' ? 'aarch64-unknown-linux-gnu' : 'x86_64-unknown-linux-gnu';
+  const r = runMca(readFixture(file), [`-mtriple=${triple}`, `-mcpu=${cpu}`, '-iterations=100', '-timeline', '-json']);
+  expect(r.exit, r.stderr).toBe(0);
+  return JSON.parse(r.stdout);
+}
 
 async function dropFile(page, name, text) {
   const dt = await page.evaluateHandle(
@@ -425,8 +433,7 @@ async function dropFile(page, name, text) {
 // Compare the whole rendered model: every timeline rect and every heatmap cell.
 // When `asmFile` is given, the page ran from that source, so row labels and
 // tooltips carry the editor lines; otherwise (a JSON drop) they do not.
-async function expectModelMatchesFixture(page, jsonName, asmFile = null) {
-  const j = fixture(jsonName.replace(/\.json$/, ''));
+async function expectModelMatchesFixture(page, j, asmFile = null) {
   const rows = expectedRows(j);
   const asm = j.CodeRegions[0].Instructions;
   const lineMap = asmFile && LINES[asmFile];
@@ -435,7 +442,15 @@ async function expectModelMatchesFixture(page, jsonName, asmFile = null) {
   const rects = await page.locator('#timeline svg > rect').evaluateAll((els) =>
     els.map((r) => ({ x: r.getAttribute('x'), y: r.getAttribute('y'), width: r.getAttribute('width') }))
   );
-  expect(rects).toEqual(expectedRects(j, lineMap).map(({ x, y, width }) => ({ x, y, width })));
+  // the rows shrink to the box: their height is the drawn height over the number of rows
+  const size = async (name) => Number(await page.locator('#timeline svg').getAttribute(name));
+  const cellH = (await size('height') - TOP - 4) / rows.length;
+  expect([12, 13, 14]).toContain(cellH);
+  // the drawn width is two columns past the last tick
+  const lastTick = Math.ceil(Math.max(...rows.map((r) => r.e.CycleRetired)) / 5) * 5;
+  const cell = (await size('width') - LEFT) / (lastTick + 2);
+  expect([12, 13, 14, 16]).toContain(cell);
+  expect(rects).toEqual(expectedRects(j, lineMap, cellH, cell).map(({ x, y, width }) => ({ x, y, width })));
   const cells = await page.locator('#heatmap svg rect[data-cy]').evaluateAll((els) =>
     els.map((r) => ({ cy: r.getAttribute('data-cy'), title: r.querySelector('title').textContent }))
   );
@@ -474,29 +489,27 @@ test('before the WASM resolves, typing and CPU picking work and Run shows progre
 });
 
 for (const c of ASM_CASES) {
-  test(`run pasted ${c.cpu} loop renders the same model as dropping ${c.json}`, async ({ page }) => {
+  test(`run pasted ${c.cpu} loop renders the model of llvm-mca at 100 iterations (${c.file})`, async ({ page }) => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/');
     await page.locator('#asm').fill(readFixture(c.file));
     await page.locator('#cpu').selectOption(c.cpu);
-    await page.locator('#iterations').fill('3');
     await page.locator('#run').click();
     await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
     await expect(page.locator('#error')).toBeHidden();
-    await expectModelMatchesFixture(page, c.json, c.file);
+    await expectModelMatchesFixture(page, at100(c.file, c.cpu), c.file);
     expect(errors).toEqual([]);
   });
 
-  test(`dropping ${c.file} fills the paste box, runs, and matches ${c.json}`, async ({ page }) => {
+  test(`dropping ${c.file} fills the paste box, runs on ${c.cpu}, and matches llvm-mca`, async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
     await page.locator('#cpu').selectOption(c.cpu);
-    await page.locator('#iterations').fill('3');
     await dropFile(page, c.file, readFixture(c.file));
     await expect(page.locator('#asm')).toHaveValue(readFixture(c.file));
     await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
-    await expectModelMatchesFixture(page, c.json, c.file);
+    await expectModelMatchesFixture(page, at100(c.file, c.cpu), c.file);
   });
 }
 
@@ -504,17 +517,15 @@ test('picking a .s file fills the paste box and runs', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
   await page.locator('#cpu').selectOption('skylake');
-  await page.locator('#iterations').fill('3');
   await page.locator('#file').setInputFiles('test/fixtures/loop.s');
   await expect(page.locator('#asm')).toHaveValue(readFixture('loop.s'));
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
-  await expectModelMatchesFixture(page, 'skylake.json', 'loop.s');
+  await expectModelMatchesFixture(page, at100('loop.s', 'skylake'), 'loop.s');
 });
 
 test('invalid asm shows llvm-mca\u2019s error, and a later valid run clears it', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
-  await page.locator('#iterations').fill('3');
   await page.locator('#asm').fill('notaninstruction %eax\n');
   await page.locator('#run').click();
   await expect(page.locator('#error')).toBeVisible({ timeout: 60000 });
@@ -526,7 +537,7 @@ test('invalid asm shows llvm-mca\u2019s error, and a later valid run clears it',
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#error')).toBeHidden();
-  await expectModelMatchesFixture(page, 'znver4.json', 'loop.s');
+  await expectModelMatchesFixture(page, at100('loop.s', 'znver4'), 'loop.s');
 });
 
 // ---------------------------------------------------------------------------
@@ -539,6 +550,9 @@ const Z4_CYCLE2 = [
   [0, 0, 'execute', []], [1, 0, 'waiting', []], [2, 0, 'retire', []], [3, 0, 'execute', [7]],
   [0, 1, 'execute', [12, 16, 19]], [1, 1, 'waiting', []], [2, 1, 'execute', [5]], [3, 1, 'waiting', []],
   [0, 2, 'waiting', []], [1, 2, 'waiting', []], [2, 2, 'waiting', []], [3, 2, 'waiting', []],
+  // dispatched in this cycle; a run of 3 iterations has no such rows
+  [0, 3, 'dispatch', []], [1, 3, 'dispatch', []], [2, 3, 'dispatch', []], [3, 3, 'dispatch', []],
+  [0, 4, 'dispatch', []], [1, 4, 'dispatch', []],
 ];
 
 test('flow diagram: tokens land on their events units at cycle 2, slider moves the timeline highlight', async ({ page }) => {
@@ -547,7 +561,6 @@ test('flow diagram: tokens land on their events units at cycle 2, slider moves t
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
 
@@ -621,7 +634,8 @@ test('flow diagram: tokens land on their events units at cycle 2, slider moves t
 
   // aria-live line states the cycle and units
   await expect(page.locator('#flow-status')).toContainText('Cycle 9.');
-  await expect(page.locator('#flow-status')).toContainText('executing on FP1');
+  // the later iterations of the run add the two ALUs
+  await expect(page.locator('#flow-status')).toContainText('executing on ALU0, ALU1, FP1, FP5, Memory 0, Load 0, ');
   expect(errors).toEqual([]);
 });
 
@@ -633,7 +647,6 @@ test('flow diagram: a token past its hold draws in execution with the latency st
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
 
@@ -681,7 +694,6 @@ test('flow slider keeps working across runs with different CPUs', async ({ page 
   for (const [asm, cpu] of [['loop.s', 'znver4'], ['loop.s', 'skylake'], ['loop_a64.s', 'neoverse-v2']]) {
     await page.locator('#asm').fill(readFixture(asm));
     await page.locator('#cpu').selectOption(cpu);
-    await page.locator('#iterations').fill('3');
     await page.locator('#run').click();
     await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
     await page.locator('#flow-cycle').fill('5');
@@ -697,7 +709,6 @@ test('flow diagram: tokens sharing a unit at one cycle are drawn at separate spo
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('skylake');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await page.locator('#flow-cycle').fill('3');
@@ -782,7 +793,6 @@ test('Step after loading a no-events JSON neither throws nor draws', async ({ pa
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#flow svg')).toHaveCount(1);
@@ -800,17 +810,13 @@ test('Step after loading a no-events JSON neither throws nor draws', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('iterations outside min/max is rejected with a local validation error', async ({ page }) => {
+test('the page asks for no iterations: the first run has 100', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
+  await expect(page.locator('input[type="number"]:visible')).toHaveCount(0);
   await page.locator('#asm').fill(readFixture('loop.s'));
-  for (const bad of ['0', '10001']) {
-    await page.locator('#iterations').fill(bad);
-    await page.locator('#run').click();
-    await expect(page.locator('#error')).toBeVisible();
-    await expect(page.locator('#error')).toContainText('Iterations must be an integer between 1 and 10000');
-    await expect(page.locator('#out')).toBeHidden();
-  }
+  await page.locator('#run').click();
+  await expect(page.locator('#notice')).toHaveText('Showing iterations 0-9 of 100. Rows past the box: scroll it.', { timeout: 60000 });
 });
 
 test('JSON with leading whitespace and a BOM renders as JSON', async ({ page }) => {
@@ -829,7 +835,6 @@ test('flow tokens stay inside their blocks for a 100-iteration run', async ({ pa
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('100');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#flow svg')).toHaveCount(1);
@@ -896,7 +901,6 @@ test('the flow text list matches the tokens of the current cycle', async ({ page
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await page.locator('#flow-cycle').fill('2');
@@ -906,8 +910,8 @@ test('the flow text list matches the tokens of the current cycle', async ({ page
   );
   const lines = await page.locator('#flow-list li').allTextContents();
   expect(lines.length).toBe(tokens.length);
-  expect(lines.length).toBe(12); // every in-flight instruction at cycle 2
-  // loop.s maps to lines 4..7 (vmovups, vfmadd231ps, addq, jne at iterations=3)
+  expect(lines.length).toBe(18); // every in-flight instruction at cycle 2
+  // loop.s maps to lines 4..7 (vmovups, vfmadd231ps, addq, jne)
   const loopLines = LINES['loop.s'];
   const mnes = ['vmovups', 'vfmadd231ps', 'addq', 'jne'];
   for (const t of tokens) {
@@ -988,7 +992,6 @@ test('flow diagram: every unit a multi-resource instruction holds carries its ma
   await page.goto('/');
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await page.locator('#flow-cycle').fill('1');
@@ -1268,11 +1271,9 @@ test('1400px: flow token labels render at least 10px tall and inside their token
 // itself hides after the first run, so later runs type it in.
 const EXAMPLE_ASM = EXAMPLES.x86_64;
 
-async function runFixtureLoop(page, asmFile, cpu, iterations = '3') {
-  const example = asmFile === 'example';
-  await page.locator('#asm').fill(example ? EXAMPLE_ASM : readFixture(asmFile));
+async function runFixtureLoop(page, asmFile, cpu) {
+  await page.locator('#asm').fill(asmFile === 'example' ? EXAMPLE_ASM : readFixture(asmFile));
   await page.locator('#cpu').selectOption(cpu);
-  await page.locator('#iterations').fill(example ? '100' : iterations);
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
   await page.locator('#run').click();
   // the click marks the run busy synchronously; wait for it to finish

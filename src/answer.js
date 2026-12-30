@@ -20,6 +20,9 @@ const table = (className, head) => {
   if (head) t.append(el('tr', {}, ...head.map((textContent) => el('th', { scope: 'col', textContent }))));
   return t;
 };
+// the words for one pass through the code, and for the code
+export const per = (a) => (a.block ? 'run' : 'iteration');
+export const codeWord = (a) => (a.block ? 'block' : 'loop');
 const tag = () => el('span', { className: 'tag', textContent: 'limit' });
 
 // "vfmadd231ps (line 4)"; a dropped JSON file has no source lines
@@ -53,11 +56,11 @@ function evidence(bound, a, model) {
     return bound.units.length === 1 ? `${units(model, bound.units)} has ${work} of work.` : `${units(model, bound.units)} share ${work} of work.`;
   }
   const steps = stepsOf(bound.chain).map((e) => `${named(model, e.from)} ${plural(e.cycles, 'cycle')}`);
-  const iterations = bound.chain.reduce((s, e) => s + e.distance, 0);
+  const distance = bound.chain.reduce((s, e) => s + e.distance, 0);
   const via = [...new Set(bound.chain.map((e) => e.register))].join(', ');
   const text = bound.cycles
-    ? `${steps.join(', then ')}, then ${iterations === 1 ? 'the next iteration' : `${iterations} iterations later`}. Through ${via}.`
-    : 'No result goes from one iteration to the next.';
+    ? `${steps.join(', then ')}, then ${distance === 1 ? `the next ${per(a)}` : `${distance} ${per(a)}s later`}. Through ${via}.`
+    : `No result goes from one ${per(a)} to the next.`;
   const carry = brokenCarry(a, model);
   return carry
     ? `${text} ${named(model, carry.from)} keeps the carry flag on the CPU, but not in the model: the carry chain to ${named(model, carry.to)} can be longer than this bound.`
@@ -79,14 +82,33 @@ const limitText = (a) => (!a.complete ? 'unknown' : a.mostly ? `mostly ${nameOf(
 const warmUp = (a) => (!a.steady ? 'with the warm-up' : a.complete ? '' : 'the warm-up can be a part of it');
 const inModelOnly = (a) => (a.limits[0] ?? a.mostly)?.kind === 'idiom';
 
+// a long path shows its first two and its last two steps
+const short = (steps) => (steps.length > 5 ? [...steps.slice(0, 2), `${steps.length - 4} more instructions`, ...steps.slice(-2)] : steps);
+
+function latencyLine(a, model) {
+  const steps = a.path.steps.map((s) => `${named(model, s.instruction)} ${plural(s.cycles, 'cycle')}`);
+  const more = a.latency - a.path.cycles;
+  return el('p', { className: 'path' }, `Latency: the longest path takes ${plural(a.path.cycles, 'cycle')}, ${short(steps).join(', then ')}.`
+    + (more >= 0 ? ` Dispatch and units add ${more ? plural(more, 'cycle') : 'no cycles'}.` : ''));
+}
+
+// a loop body that was pasted without its jump looks like a block
+function serialLine(a, model) {
+  const { chain, cycles } = a.serial;
+  const names = short(chain.map((e) => named(model, e.from)));
+  return el('p', { className: 'serial' }, `If each run needs the result of the run before it, as in a loop: at least ${num(cycles)} cycles per run, through ${names.join(', then ')}.`);
+}
+
+const figure = (value, words) => el('p', { className: 'cycles' }, el('strong', { textContent: value }), words);
+
 export function renderHeadline(a, model) {
   const many = a.limits.length > 1;
   const p = el('p', { className: 'limit' }, many ? 'Limits: ' : 'Limit: ', el('strong', { textContent: limitText(a) }), '. ');
   if (!a.complete) {
     p.append('This file has no dependencies and no unit sets. Run the assembly on this page to get them.');
   } else if (!a.limits.length) {
-    if (a.settled || a.mostly) p.append(`The highest bound (${nameOf(a.bounds[0])}) is ${num(a.bounds[0].cycles)} cycles, the loop takes ${num(a.cycles)}. `);
-    if (!a.settled) p.append(`${a.iterations} iterations are too few for the steady state${a.retry ? '' : ', and a longer run has more than 40000 rows'}. `);
+    if (a.settled || a.mostly) p.append(`The highest bound (${nameOf(a.bounds[0])}) is ${num(a.bounds[0].cycles)} cycles, the ${codeWord(a)} takes ${num(a.cycles)}. `);
+    if (!a.settled) p.append(`${a.iterations} ${per(a)}s are too few for the steady state${a.retry ? '' : ', and a longer run has more than 40000 rows'}. `);
   }
   if (inModelOnly(a)) {
     const { to, register } = a.bounds[0].broken;
@@ -100,10 +122,13 @@ export function renderHeadline(a, model) {
     const what = next.second ? { latency: 'another dependency chain', ports: 'other execution units' }[next.kind] : nameOf(next);
     const gain = num(a.cycles / next.cycles);
     p.append(next.cycles
-      ? `Without ${many ? 'these limits' : 'it'} the loop still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`
-      : 'The model has no other bound for this loop.');
+      ? `Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`
+      : `The model has no other bound for this ${codeWord(a)}.`);
   }
-  return [el('p', { className: 'cycles' }, el('strong', { textContent: num(a.cycles) }), ` cycles per iteration in the model${warmUp(a) && `, ${warmUp(a)}`}`), p];
+  const figures = el('div', { className: 'figures' },
+    figure(num(a.cycles), ` cycles per ${per(a)} in the model${warmUp(a) && `, ${warmUp(a)}`}`),
+    figure(a.latency ?? 'unknown', `${a.latency === null ? '' : a.latency === 1 ? ' cycle' : ' cycles'} latency of ${a.alone ? `one ${per(a)} alone` : `the first ${per(a)}`}`));
+  return [figures, p, ...(a.path ? [latencyLine(a, model)] : []), ...(a.serial ? [serialLine(a, model)] : [])];
 }
 
 const bar = (share) => {
@@ -114,7 +139,7 @@ const bar = (share) => {
 
 export function renderBounds(a, model) {
   const t = table('bounds');
-  t.append(el('caption', { textContent: 'The loop needs at least this many cycles per iteration' }));
+  t.append(el('caption', { textContent: `The ${codeWord(a)} needs at least this many cycles per ${per(a)}` }));
   const max = Math.max(a.cycles, ...a.bounds.map((b) => b.cycles));
   const row = (kind, name, cycles, isLimit, why) => {
     const tr = el('tr', { className: isLimit ? 'is-limit' : '' },
@@ -126,9 +151,9 @@ export function renderBounds(a, model) {
     t.append(tr);
   };
   for (const b of a.bounds) row(b.kind, NAMES[b.kind], b.cycles, a.limits.includes(b), evidence(b, a, model));
-  const span = a.steady && `iterations ${a.steady.first} to ${a.steady.last}`;
-  row('loop', 'This loop', a.cycles, false, !a.steady
-    ? 'All cycles / all iterations, the warm-up is included.'
+  const span = a.steady && `${per(a)}s ${a.steady.first} to ${a.steady.last}`;
+  row('loop', `This ${codeWord(a)}`, a.cycles, false, !a.steady
+    ? `All cycles / all ${per(a)}s, the warm-up is included.`
     : !a.settled || !a.complete
       ? `Mean of ${span}, the warm-up can be a part of it.`
       : `Mean of ${span}, after the warm-up.${a.steady.period === null ? ' They do not repeat exactly.' : ''}`);
@@ -151,7 +176,7 @@ export function renderCandidates(a, model) {
 
 export function renderFree(a, model) {
   const t = table('free');
-  t.append(el('caption', { textContent: 'Free capacity in one iteration (the bar shows the used part)' }));
+  t.append(el('caption', { textContent: `Free capacity in one ${per(a)} (the bar shows the used part)` }));
   const row = (name, used, of) => t.append(el('tr', {}, el('th', { scope: 'row', textContent: name }), el('td', { textContent: `${count(Math.max(0, of - used))} of ${count(of)} free` }), bar(used / of)));
   row('Dispatch slots', a.uops, a.uops + a.freeSlots);
   const note = (textContent) => t.append(el('tr', {}, el('td', { colSpan: 3, className: 'why', textContent })));
@@ -183,7 +208,7 @@ export function renderInstructions(a, model, ann = null) {
   const chain = new Map(stepsOf((chainLimit ?? a.bounds.find((b) => b.kind === 'latency'))?.chain ?? []).map((e) => [e.from, e]));
   const limit = limitRows(a);
   const t = table('instructions', ['Line', 'Instruction', 'Slowest chain', 'Micro-ops', 'Latency', 'Units', 'Waits for operands', 'Waits for a unit', 'Copies that still fit']);
-  t.prepend(el('caption', { textContent: 'Waits are mean cycles between dispatch and issue, after the warm-up. Copies: how many more independent ones fit in each iteration at the same speed.' }));
+  t.prepend(el('caption', { textContent: `Waits are mean cycles between dispatch and issue, after the warm-up. Copies: how many more independent ones fit in each ${per(a)} at the same speed.` }));
   model.instructions.forEach((text, k) => {
     const link = chain.get(k);
     const [room, real] = a.complete ? [roomFor(a, k), roomFor(a, k, measured)].map((n) => (n === Infinity ? 'any number' : n)) : ['unknown', 'unknown'];
@@ -209,10 +234,11 @@ const MATTERS = 1.1; // a smaller change of the answer is no reason to look at t
 const BRANCHES = new Set('cbz cbnz tbz tbnz beq bne blt bge bltu bgeu beqz bnez blez bgez bltz bgtz bgt ble bgtu bleu'.split(' '));
 const JUMPS = new Set(['j', 'jal', 'jalr', 'jr', 'jmp', 'jmpq', 'b', 'br']);
 const isBranch = (m) => BRANCHES.has(m) || m.startsWith('b.') || (m.startsWith('j') && !JUMPS.has(m));
-// conditional branches before the last branch, which closes the loop
+// conditional branches; in a loop only the ones before the last branch, which closes it
 function innerBranches(model) {
   const names = model.instructions.map(mnemonicOf);
-  return names.slice(0, names.findLastIndex((m) => isBranch(m) || JUMPS.has(m))).filter(isBranch).length;
+  const end = model.analysis.block ? names.length : names.findLastIndex((m) => isBranch(m) || JUMPS.has(m));
+  return names.slice(0, end).filter(isBranch).length;
 }
 
 // The measured latency from register `into` to register `out` of one
@@ -289,7 +315,7 @@ export function modelCheck(ann, model) {
     : dispatch.cycles;
   const before = Math.max(chain.cycles, ports.cycles, dispatch.cycles);
   // a loop has one taken branch, and that is one cycle: no correction goes below it
-  const after = Math.max(newChain.cycles, newPorts.cycles, newDispatch, Math.min(before, 1));
+  const after = Math.max(newChain.cycles, newPorts.cycles, newDispatch, a.block ? 0 : Math.min(before, 1));
   const top = (x, y) => x >= 0.98 * y;
 
   const loop = inModelOnly(a) ? before : a.cycles;
@@ -323,7 +349,7 @@ export function modelCheck(ann, model) {
     ...onUnits.filter((u) => u.differs && causes(u.measured, u.mca)).map((u) => [`${name(u.instruction)} cycles per instruction ${count(u.mca)}, measured ${u.measured}`, u.instruction]),
     ...onChain.filter((e) => e.measured !== null && e.measured !== e.mca && causes(e.measured, e.mca)).map((e) => [`${name(e.k)} latency in the chain ${e.mca}, measured ${e.measured}`, e.k]),
   ], model));
-  return `Check these values of the model first, simdref has other measured values: ${off.join('; ')}. With the measured values the loop needs at least ${num(after)} cycles.${missing && ` ${missing}`}`;
+  return `Check these values of the model first, simdref has other measured values: ${off.join('; ')}. With the measured values the ${codeWord(a)} needs at least ${num(after)} cycles.${missing && ` ${missing}`}`;
 }
 
 // a command with a button that copies it
@@ -345,20 +371,23 @@ export function renderScope(a, model, target) {
     'It does not model fetch, decode, the micro-op cache, branch prediction or the caches. Each load takes the latency of a hit in the first cache.',
   ];
   if (inner) {
-    facts.push(`This loop has ${inner} inner ${inner === 1 ? 'branch' : 'branches'}. The model runs each line in order and never mispredicts.` +
+    facts.push(`This ${codeWord(a)} has ${inner} ${a.block ? '' : 'inner '}${inner === 1 ? 'branch' : 'branches'}. The model runs each line one time, so the lines on both sides of ${a.block ? 'a' : 'an inner'} branch count, and it never mispredicts.` +
       (a.mispredictPenalty ? ` Its table gives ${a.mispredictPenalty} cycles for a mispredicted branch. They are not in the value above.` : ''));
   }
   if (loads && a.info.some((e) => e.mayStore)) {
     facts.push(a.alias
       ? 'Loads wait for each earlier store here. The model has no store-to-load forwarding, so a chain through memory can be far from the machine.'
-      : 'Loads do not wait for earlier stores here. When a load reads what a store wrote one iteration before, the loop can be slower.');
+      : `Loads do not wait for earlier stores here. When a load reads what a store wrote one ${per(a)} before, the ${codeWord(a)} can be slower.`);
   }
   facts.push('With more cycles than the model, look at the misses, then at fetch and decode. With no misses, or with fewer cycles, a latency or a unit in the model can be wrong for this CPU.');
-  const box = [el('p', { textContent: `Measure the loop on the machine. The model expects ${num(a.cycles)} cycles:u${warmUp(a) && ` (${warmUp(a)})`} and ${model.instructions.length} instructions:u for each iteration:` })];
+  const measure = a.block ? 'Measure the block on the machine, in a loop that gives each run independent inputs.' : 'Measure the loop on the machine.';
+  const box = [el('p', { textContent: `${measure} The model expects ${num(a.cycles)} cycles:u${warmUp(a) && ` (${warmUp(a)})`} and ${model.instructions.length} instructions:u for each ${per(a)}:` })];
   box.push(command(`perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u${loads ? ',L1-dcache-load-misses:u' : ''} ./benchmark`));
   if (target) {
-    box.push(el('p', { textContent: 'The same model on the command line:' }));
-    box.push(command(`llvm-mca -mtriple=${target.triple} -mcpu=${target.cpu} -iterations=${Math.max(a.iterations, 1000)}${a.alias ? ' -noalias=false' : ''} -bottleneck-analysis -dispatch-stats loop.s`));
+    box.push(el('p', { textContent: a.block
+      ? 'Stock llvm-mca has no option for independent runs (this page adds -independent-iterations to it). The command below lets each run wait for the one before, as a loop does:'
+      : `The same model on the command line${target.marked ? ', with LLVM-MCA-BEGIN and LLVM-MCA-END comments around the loop' : ''}:` }));
+    box.push(command(`llvm-mca -mtriple=${target.triple} -mcpu=${target.cpu} -iterations=${Math.max(a.iterations, 1000)}${a.alias ? ' -noalias=false' : ''} -bottleneck-analysis -dispatch-stats ${codeWord(a)}.s`));
   }
   return [el('ul', {}, ...facts.map((textContent) => el('li', { textContent }))), el('div', {}, ...box)];
 }
@@ -376,13 +405,16 @@ export function renderCompare(A, B) {
   const boundOf = (v, kind) => v.analysis.bounds.find((b) => b.kind === kind);
   row('Code', (v) => v.name);
   row('CPU', (v) => v.cpu);
-  row('Cycles per iteration', (v) => num(v.analysis.cycles));
+  // a loop beside a block has both words
+  const both = (word) => [...new Set([A, B].map((v) => word(v.analysis)))].join(' or ');
+  row(`Cycles per ${both(per)}`, (v) => num(v.analysis.cycles));
+  row(`Latency of one ${both(per)}`, (v) => v.analysis.latency ?? 'unknown');
   row('Limit', (v) => limitText(v.analysis));
   if (A.analysis.alias !== B.analysis.alias) row('Loads wait for each earlier store', (v) => (v.analysis.alias ? 'yes' : 'no'));
   for (const kind of ['latency', 'ports', 'dispatch']) row(`${NAMES[kind]}, at least`, (v) => (boundOf(v, kind) ? num(boundOf(v, kind).cycles) : 'unknown'));
   row('Free dispatch slots', (v) => `${count(v.analysis.freeSlots)} of ${count(v.analysis.freeSlots + v.analysis.uops)}`);
-  row('Elements per iteration', (v) => {
-    const input = el('input', { type: 'number', min: 1, value: v.elements, ariaLabel: `Elements per iteration of ${v === A ? 'A' : 'B'}` });
+  row(`Elements per ${both(per)}`, (v) => {
+    const input = el('input', { type: 'number', min: 1, value: v.elements, ariaLabel: `Elements per ${per(v.analysis)} of ${v === A ? 'A' : 'B'}` });
     input.addEventListener('input', () => {
       if (!(input.valueAsNumber > 0)) return;
       v.elements = input.valueAsNumber;
@@ -396,7 +428,7 @@ export function renderCompare(A, B) {
     const [ca, cb] = [A, B].map((v) => v.analysis.cycles / v.elements);
     each[0].textContent = ca.toFixed(3);
     each[1].textContent = cb.toFixed(3);
-    const what = A.elements === 1 && B.elements === 1 ? 'iteration' : 'element';
+    const what = A.elements === 1 && B.elements === 1 ? both(per) : 'element';
     const [fast, slow] = ca < cb ? ['A', 'B'] : ['B', 'A'];
     const ratio = Math.max(ca, cb) / Math.min(ca, cb);
     verdict.textContent = ratio < 1.02
@@ -421,7 +453,7 @@ export function renderCompare(A, B) {
     if (lead <= 0) return `${start}each one adds to the cycles of ${name}.`;
     const inner = innerBranches(x.model);
     if (lead >= inner * penalty) return `${start}${name} keeps its lead of ${num(lead)} cycles, even when each inner branch mispredicts.`;
-    const rate = lead > penalty ? `it has more than ${count(lead / penalty)} mispredicted branches in each iteration` : `more than ${count((100 * lead) / penalty)}% of its iterations mispredict`;
+    const rate = lead > penalty ? `it has more than ${count(lead / penalty)} mispredicted branches in each ${per(x.analysis)}` : `more than ${count((100 * lead) / penalty)}% of its ${per(x.analysis)}s mispredict`;
     return `${start}${name} loses its lead of ${num(lead)} cycles when ${rate}. Measure branch-misses:u to decide.`;
   }
 

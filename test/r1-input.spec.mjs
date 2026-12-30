@@ -59,7 +59,6 @@ test('the Run button and the hint agree in every state', async ({ page }) => {
   const labels = await page.evaluate(() => { clearInterval(window.__poll); return [...window.__labels].filter((l) => l !== 'Run'); });
   for (const l of labels) expect(l, `unexpected loading label: ${l}`).toMatch(/^Loading llvm-mca\.\.\./);
   // running
-  await page.locator('#iterations').fill('3');
   await page.locator('#run').click();
   await expect(page.locator('#run')).toHaveText('Running...');
   await expect(page.locator('#run')).toBeDisabled();
@@ -122,7 +121,6 @@ loop:
 test('a duplicated LLVM-MCA-END marker error gets its cause and fix', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
-  await page.locator('#iterations').fill('3');
   await page.locator('#asm').fill(END_MARKER_ASM);
   await page.locator('#run').click();
   await expect(page.locator('#error')).toBeVisible({ timeout: 60000 });

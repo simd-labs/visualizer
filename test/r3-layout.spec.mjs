@@ -8,7 +8,6 @@ async function runExample(page) {
   await page.goto('/');
   await page.locator('#asm').fill(EXAMPLE_ASM);
   await page.locator('#cpu').selectOption('znver4');
-  await page.locator('#iterations').fill('100');
   await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
   await page.locator('#run').click();
   await expect(page.locator('#run')).toHaveText('Run', { timeout: 60000 });
@@ -101,7 +100,6 @@ test('every non-zero heatmap cell prints its value', async ({ page }) => {
     await page.goto('/');
     await page.locator('#asm').fill(EXAMPLE_ASM);
     await page.locator('#cpu').selectOption(cpu);
-    await page.locator('#iterations').fill('100');
     await expect(page.locator('#run')).toBeEnabled({ timeout: 60000 });
     await page.locator('#run').click();
     await expect(page.locator('#run')).toHaveText('Run', { timeout: 60000 });
