@@ -17,7 +17,9 @@ const outputs = new Map();
 function mca(asm, cpu, args = [], iterations = 400) {
   const key = [asm, cpu, args, iterations].join();
   if (!outputs.has(key)) {
-    const r = run(asm, [`-mtriple=${cpu.startsWith('neoverse') || cpu.startsWith('cortex') ? 'aarch64-unknown-linux-gnu' : X}`, `-mcpu=${cpu}`,
+    const triple = cpu.startsWith('neoverse') || cpu.startsWith('cortex') ? 'aarch64-unknown-linux-gnu'
+      : cpu.startsWith('sifive') ? 'riscv64-unknown-linux-gnu' : X;
+    const r = run(asm, [`-mtriple=${triple}`, `-mcpu=${cpu}`,
       `-iterations=${iterations}`, '-timeline', `-timeline-max-iterations=${iterations}`, '-timeline-max-cycles=0',
       '-json', '-issue-events', '-dispatch-stats', '-loop-bounds', ...args]);
     assert.equal(r.exit, 0, r.stderr);
@@ -482,6 +484,8 @@ test('each instruction has the line of the source, and one from a macro has none
   assert.deepEqual(lines('nop\n# LLVM-MCA-BEGIN a\nsalq %rax\n# LLVM-MCA-END\nret'), [3]);
   assert.deepEqual(lines('.macro M\nnop\n.endm\nM\ndecq %rcx\n.rept 2\nnop\n.endr\nnop'), [null, 5, null, null, 9]);
   assert.deepEqual(lines('loop:\n  mov x3, x4\n  b.cs loop', 'neoverse-v2'), [2, 3]);
+  // The parser makes two instructions from this li, and gives none of them a place.
+  assert.deepEqual(lines('li a0, 0x12345678\nadd a1, a0, a1', 'sifive-u74'), [null, null, 2]);
 });
 
 const src = new URL('../src/', import.meta.url);

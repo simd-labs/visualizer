@@ -24,8 +24,8 @@ $MCA -mcpu=skylake $BASE       fixtures/loop_idiv.s > fixtures/skylake-idivq.txt
 printf '{"CodeRegions": [' > fixtures/malformed.json
 printf '{"not": "llvm-mca"}\n' > fixtures/wrong-schema.json
 
-# Issue-event fixtures carry our patched -issue-events view. Native
-# llvm-mca-23 has no patch, so these come from the WASM build (gitignored,
+# Issue-event fixtures carry our own -issue-events view (wasm/mca). Native
+# llvm-mca-23 does not have it, so these come from the WASM build (gitignored,
 # regenerate it with wasm/build.sh first).
 node --input-type=module -e '
 import { readFileSync, writeFileSync } from "node:fs";

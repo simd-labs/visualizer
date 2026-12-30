@@ -97,8 +97,8 @@ closed. The browser keeps each fold.
 
 The CPU flow diagram shows the dispatch, scheduler-waiting,
 scheduler-ready, execution-unit and retire blocks, with one box per real unit
-from the CPU's scheduling model. Issue events from our patched llvm-mca's
-`-issue-events` flag (`wasm/patches/issue-view.patch`) place each instruction
+from the CPU's scheduling model. Issue events from the
+`-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
 token on its exact busy unit. The layout follows the usual CPU block diagram:
 the queues across the top, one box per execution port below them, retire at
 the bottom. A cycle slider with play and step buttons (and a 1 to 30 cycles/s
@@ -161,12 +161,12 @@ The build makes llvm-mca and llvm-mc 23.1.4 (X86, AArch64, RISCV) with
 Emscripten 6.0.12, and the XED decoder. The output is: llvm-mca.js,
 llvm-mca.wasm, llvm-mc.js, llvm-mc.wasm, xedform.cjs, xedform.wasm,
 LLVM's LICENSE.TXT and XED's XED-LICENSE.
-It applies every `wasm/patches/*.patch` to the pinned checkout before
-configuring (skips patches already in the tree, fails when one no longer
-applies). `wasm/patches/issue-view.patch` adds llvm-mca's JSON-only
-`-issue-events` flag. `wasm/patches/loop-bounds.patch` adds `-loop-bounds`: the
-source line of each instruction, the dependencies, the unit sets of each use, the
-mispredict penalty and the reorder buffer size.
+The LLVM sources stay unmodified. `wasm/mca` builds the stock `llvm-mca` files together
+with three JSON-only options of its own. `-issue-events` prints the units of each issue.
+`-loop-bounds` prints the source line of each instruction, the dependencies, the unit
+sets of each use, the mispredict penalty and the reorder buffer size.
+`-independent-iterations` removes the register dependencies between iterations. The
+options use the `CustomBehaviour` hook that LLVM has for its targets.
 Source and build trees default to `~/.cache/visualizer-wasm`; set `WORK` to
 put them elsewhere, and `NATIVE_TOOL_DIR` if llvm-tblgen is not in
 `/usr/lib/llvm-23/bin`. `wasm/test.mjs` diffs the module's JSON against the

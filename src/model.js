@@ -140,7 +140,7 @@ export function buildModel(json) {
     cycleCut: entries.length === 0 || entries.length % n !== 0,
     rows,
     matrix,
-    // null unless run with our patched llvm-mca's -issue-events flag
+    // null unless run with the -issue-events option of wasm/mca
     events,
     cycleIndex: { enter, maxCycle },
     results,

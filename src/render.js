@@ -1059,7 +1059,7 @@ function renderFlow(model) {
   if (model.events === null) {
     notice.hidden = false;
     notice.textContent =
-      'This JSON has no issue events, so the flow diagram needs a run from assembly (our patched llvm-mca adds -issue-events).';
+      'This JSON has no issue events, so the flow diagram needs a run from assembly (the llvm-mca of this page adds -issue-events).';
     document.getElementById('flow').textContent = '';
     slider.disabled = true;
     play.disabled = true;

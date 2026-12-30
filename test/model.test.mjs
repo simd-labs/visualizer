@@ -244,7 +244,7 @@ test('malformed JSON fails at parse, before the model', () => {
 });
 
 // Item 9: issue events from the -issue-events fixtures (WASM build output;
-// native llvm-mca-23 has no patch).
+// native llvm-mca-23 does not have the option).
 const loadIssue = (name) => JSON.parse(readFileSync(`test/fixtures/${name}.issue.json`, 'utf8'));
 
 test('issue events reproduce every heatmap cell for all three fixtures', () => {

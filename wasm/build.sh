@@ -34,19 +34,9 @@ if [ ! -d llvm-project ]; then
   git clone --depth 1 --branch $LLVM_TAG https://github.com/llvm/llvm-project.git
 fi
 cd llvm-project && git fetch --depth 1 origin tag $LLVM_TAG 2>/dev/null || true
-git checkout -q $LLVM_TAG
-for p in "$ROOT"/wasm/patches/*.patch; do
-  [ -e "$p" ] || continue
-  if git apply --check "$p" 2>/dev/null; then
-    git apply "$p"
-    echo "applied $(basename "$p")"
-  elif git apply --check -R "$p" 2>/dev/null; then
-    echo "already applied: $(basename "$p")"
-  else
-    echo "FATAL: $p does not apply cleanly to $LLVM_TAG" >&2
-    exit 1
-  fi
-done
+# The sources stay as released: wasm/mca adds the options of the page from outside.
+git checkout -q -f $LLVM_TAG
+git clean -fdq llvm/tools/llvm-mca
 cd "$WORK"
 
 if [ ! -d emsdk ]; then
@@ -66,6 +56,8 @@ cd build
 emcmake cmake -G Ninja -S ../llvm-project/llvm \
   -DCMAKE_BUILD_TYPE=MinSizeRel \
   -DLLVM_TARGETS_TO_BUILD="X86;AArch64;RISCV" \
+  -DLLVM_TOOL_LLVM_MCA_BUILD=OFF \
+  -DLLVM_EXTERNAL_PROJECTS=mca -DLLVM_EXTERNAL_MCA_SOURCE_DIR="$ROOT/wasm/mca" \
   -DLLVM_ENABLE_THREADS=OFF \
   -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF \
   -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF \

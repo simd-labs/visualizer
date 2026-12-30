@@ -28,11 +28,10 @@ jobs:
 
       - uses: actions/cache@v5.0.5
         # Caches the LLVM source clone, the emsdk install and the CMake build
-        # tree; the WASM rebuild after a patch or build.sh change is a ninja
-        # incremental.
+        # tree. A change of wasm/mca or build.sh starts from an empty cache.
         with:
           path: .wasm-work
-          key: wasm-${{ hashFiles('wasm/build.sh', 'wasm/patches/**') }}
+          key: wasm-${{ hashFiles('wasm/build.sh', 'wasm/mca/**') }}
 
       - name: Install llvm-mca 23
         # apt.llvm.org llvm.sh again as in simdref's ci.yml: llvm-tblgen for

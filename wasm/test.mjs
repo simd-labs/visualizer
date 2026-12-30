@@ -139,9 +139,9 @@ const check = (name, ok, got) => {
   if (!ok) failed = 1;
 };
 
-// One instruction that waits for its own last run: a chain without the option,
-// llvm-mca's own reciprocal throughput with it.
-for (const [cpu, inst] of [
+// Code that waits for its own last run: a chain without the option, llvm-mca's
+// own reciprocal throughput with it, or the given number of cycles.
+for (const [cpu, inst, cycles] of [
   [X86, 'addps %xmm0, %xmm2'],
   [V2, 'fadd v2.4s, v2.4s, v0.4s'],
   [P670, 'fadd.s fa2, fa2, fa0'],
@@ -149,11 +149,15 @@ for (const [cpu, inst] of [
   [SKL, 'adcq %rbx, %rax'],                  // flag chain
   [X86, 'cvtsi2ss %ebx, %xmm1'],             // merges into xmm1
   [X86, 'movss %xmm0, %xmm1'],               // partial write
+  // An eliminated move leaves an alias for the next iteration.
+  [X86, 'movaps %xmm2, %xmm0\naddps %xmm3, %xmm2\nmovaps %xmm5, %xmm2\naddps %xmm0, %xmm5'],
+  // ld2 reads and writes a pair of registers, and fadd writes only one of them.
+  [V2, 'fadd v0.4s, v0.4s, v2.4s\nld2 { v0.s, v1.s }[1], [x2]', 1],
 ]) {
   const source = lines([inst]);
-  const want = region(source, cpu).SummaryView.BlockRThroughput;
+  const want = cycles ?? region(source, cpu).SummaryView.BlockRThroughput;
   const plain = steady(source, cpu), indep = steady(source, [...cpu, INDEP]);
-  check(`${inst} ${cpu[1]}`, plain >= 1.5 * want && Math.abs(indep - want) <= 0.02,
+  check(`${inst.replaceAll('\n', '; ')} ${cpu[1]}`, plain >= 1.5 * want && Math.abs(indep - want) <= 0.02,
     `${plain} -> ${indep} cycles (throughput ${want})`);
 }
 
