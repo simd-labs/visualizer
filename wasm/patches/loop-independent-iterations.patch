@@ -1,0 +1,137 @@
+diff --git a/llvm/include/llvm/MCA/Context.h b/llvm/include/llvm/MCA/Context.h
+index b364cee5c..c426ab6a3 100644
+--- a/llvm/include/llvm/MCA/Context.h
++++ b/llvm/include/llvm/MCA/Context.h
+@@ -47,6 +47,8 @@ struct PipelineOptions {
+   unsigned StoreQueueSize;
+   bool AssumeNoAlias;
+   bool EnableBottleneckAnalysis;
++  // No register read or partial write waits for an earlier iteration.
++  bool IndependentIterations = false;
+ };
+ 
+ class Context {
+diff --git a/llvm/include/llvm/MCA/HardwareUnits/RegisterFile.h b/llvm/include/llvm/MCA/HardwareUnits/RegisterFile.h
+index c4ad1ef0e..a1bfef37b 100644
+--- a/llvm/include/llvm/MCA/HardwareUnits/RegisterFile.h
++++ b/llvm/include/llvm/MCA/HardwareUnits/RegisterFile.h
+@@ -195,6 +195,9 @@ class RegisterFile : public HardwareUnit {
+ 
+   unsigned CurrentCycle;
+ 
++  // If not zero, no register dependency crosses a multiple of this source index.
++  unsigned IterationSize = 0;
++
+   // This method creates a new register file descriptor.
+   // The new register file owns all of the registers declared by register
+   // classes in the 'RegisterClasses' set.
+@@ -303,6 +306,11 @@ public:
+ 
+   void cycleEnd() { ++CurrentCycle; }
+ 
++  void setIterationSize(unsigned Size) { IterationSize = Size; }
++
++  // Call in program order, before the reads and writes of each instruction.
++  LLVM_ABI void beginInstruction(unsigned SourceIndex);
++
+ #ifndef NDEBUG
+   void dump() const;
+ #endif
+diff --git a/llvm/lib/MCA/Context.cpp b/llvm/lib/MCA/Context.cpp
+index c21ec9e62..7b6b1d22d 100644
+--- a/llvm/lib/MCA/Context.cpp
++++ b/llvm/lib/MCA/Context.cpp
+@@ -39,6 +39,8 @@ Context::createDefaultPipeline(const PipelineOptions &Opts, SourceMgr &SrcMgr,
+   // Create the hardware units defining the backend.
+   auto RCU = std::make_unique<RetireControlUnit>(SM);
+   auto PRF = std::make_unique<RegisterFile>(SM, MRI, Opts.RegisterFileSize);
++  if (Opts.IndependentIterations)
++    PRF->setIterationSize(SrcMgr.size());
+   auto LSU = std::make_unique<LSUnit>(SM, Opts.LoadQueueSize,
+                                       Opts.StoreQueueSize, Opts.AssumeNoAlias);
+   auto HWS = std::make_unique<Scheduler>(SM, *LSU);
+@@ -74,6 +76,8 @@ Context::createInOrderPipeline(const PipelineOptions &Opts, SourceMgr &SrcMgr,
+                                CustomBehaviour &CB) {
+   const MCSchedModel &SM = STI.getSchedModel();
+   auto PRF = std::make_unique<RegisterFile>(SM, MRI, Opts.RegisterFileSize);
++  if (Opts.IndependentIterations)
++    PRF->setIterationSize(SrcMgr.size());
+   auto LSU = std::make_unique<LSUnit>(SM, Opts.LoadQueueSize,
+                                       Opts.StoreQueueSize, Opts.AssumeNoAlias);
+ 
+diff --git a/llvm/lib/MCA/HardwareUnits/RegisterFile.cpp b/llvm/lib/MCA/HardwareUnits/RegisterFile.cpp
+index cfab40a1c..0da1b41ea 100644
+--- a/llvm/lib/MCA/HardwareUnits/RegisterFile.cpp
++++ b/llvm/lib/MCA/HardwareUnits/RegisterFile.cpp
+@@ -107,6 +107,19 @@ void RegisterFile::cycleStart() {
+     RMT.NumMoveEliminated = 0;
+ }
+ 
++void RegisterFile::beginInstruction(unsigned SourceIndex) {
++  if (!IterationSize || SourceIndex % IterationSize)
++    return;
++
++  // Forget the writes, the aliases of eliminated moves and the known zeros.
++  // Physical registers stay allocated until their writes retire.
++  for (auto &[Write, Renaming] : RegisterMappings) {
++    Write = WriteRef();
++    Renaming.AliasRegID = 0U;
++  }
++  ZeroRegisters.clearAllBits();
++}
++
+ void RegisterFile::onInstructionExecuted(Instruction *IS) {
+   assert(IS && IS->isExecuted() && "Unexpected internal state found!");
+   for (WriteState &WS : IS->getDefs()) {
+diff --git a/llvm/lib/MCA/Stages/DispatchStage.cpp b/llvm/lib/MCA/Stages/DispatchStage.cpp
+index 3e5d35a60..0520e94e4 100644
+--- a/llvm/lib/MCA/Stages/DispatchStage.cpp
++++ b/llvm/lib/MCA/Stages/DispatchStage.cpp
+@@ -92,6 +92,8 @@ Error DispatchStage::dispatch(InstRef IR) {
+   if (IS.getEndGroup())
+     AvailableEntries = 0;
+ 
++  PRF.beginInstruction(IR.getSourceIndex());
++
+   // Check if this is an optimizable reg-reg move or an XCHG-like instruction.
+   if (IS.isOptimizableMove())
+     if (PRF.tryEliminateMoveOrSwap(IS.getDefs(), IS.getUses()))
+diff --git a/llvm/lib/MCA/Stages/InOrderIssueStage.cpp b/llvm/lib/MCA/Stages/InOrderIssueStage.cpp
+index 9590ebfd3..8499ba8a4 100644
+--- a/llvm/lib/MCA/Stages/InOrderIssueStage.cpp
++++ b/llvm/lib/MCA/Stages/InOrderIssueStage.cpp
+@@ -214,6 +214,9 @@ llvm::Error InOrderIssueStage::tryIssue(InstRef &IR) {
+   unsigned SourceIndex = IR.getSourceIndex();
+   const InstrDesc &Desc = IS.getDesc();
+ 
++  // Before canExecute(), which checks for register hazards.
++  PRF.beginInstruction(SourceIndex);
++
+   if (!canExecute(IR)) {
+     LLVM_DEBUG(dbgs() << "[N] Stalled #" << SI.getInstruction() << " for "
+                       << SI.getCyclesLeft() << " cycles\n");
+diff --git a/llvm/tools/llvm-mca/llvm-mca.cpp b/llvm/tools/llvm-mca/llvm-mca.cpp
+index 047b7c2da..fd1c8acf0 100644
+--- a/llvm/tools/llvm-mca/llvm-mca.cpp
++++ b/llvm/tools/llvm-mca/llvm-mca.cpp
+@@ -232,6 +232,12 @@ static cl::opt<bool>
+                   cl::desc("If set, assume that loads and stores do not alias"),
+                   cl::cat(ToolOptions), cl::init(true));
+ 
++static cl::opt<bool> IndependentIterations(
++    "independent-iterations",
++    cl::desc("No register dependency between two iterations; memory "
++             "dependencies stay"),
++    cl::cat(ToolOptions), cl::init(false));
++
+ static cl::opt<unsigned> LoadQueueSize("lqueue",
+                                        cl::desc("Size of the load queue"),
+                                        cl::cat(ToolOptions), cl::init(0));
+@@ -630,6 +636,7 @@ int main(int argc, char **argv) {
+   mca::PipelineOptions PO(MicroOpQueue, DecoderThroughput, DispatchWidth,
+                           RegisterFileSize, LoadQueueSize, StoreQueueSize,
+                           AssumeNoAlias, EnableBottleneckAnalysis);
++  PO.IndependentIterations = IndependentIterations;
+ 
+   // Number each region in the sequence.
+   unsigned RegionIdx = 0;
