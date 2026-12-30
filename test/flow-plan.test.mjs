@@ -1,0 +1,95 @@
+// The geometry of the CPU flow: the size of the text in a pane, no two boxes overlap, and each box
+// has room for its instructions.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FLOW, CH, KIND, planFlow, fitFlow } from '../src/flow-plan.js';
+
+const { head, pad, tokH, tg, font, small } = FLOW;
+let seed = 7;
+const below = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const BLOCKS = ['waiting', 'retire', 'int', 'vec', 'mem'];
+function randomRun() {
+  const units = Array.from({ length: 1 + below(24) }, (_, i) => ({
+    name: ['ALU', 'Load ', 'Divider ', 'FP'][below(4)] + i,
+    role: [null, 'store/fma', 'LSU: load/store unit', 'ALU / shift / branch'][below(4)],
+    cluster: ['int', 'vec', 'mem', 'branch', 'other', 'new'][below(6)],
+    port: below(2) ? i : null,
+  }));
+  const byUnit = new Map(units.map((_, u) => [u, below(9)]));
+  const pile = { dispatch: 1 + below(8), waiting: 1 + below(60), execute: 1, retire: 1 + below(110), noUnit: below(3) ? 0 : 1 + below(9) };
+  const closed = new Set(BLOCKS.filter(() => !below(5)));
+  return { units, shape: { pile, byUnit, tokW: 60 + below(110) }, folded: (id) => closed.has(id) };
+}
+const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w + 1e-6 && a.y + a.h <= b.y + b.h + 1e-6;
+const apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+const rowsOf = (n, cols) => Math.ceil(n / cols) * (tokH + tg) - tg;
+
+function check(plan, { units, shape, folded }) {
+  const all = { x: 0, y: 0, w: plan.W, h: plan.H };
+  const blocks = Object.entries(plan.blocks);
+  assert.equal(blocks.length, 4);
+  for (const [i, [id, b]] of blocks.entries()) {
+    assert.ok(inside(b, all), `${id} is in the drawing`);
+    for (const [other, c] of blocks.slice(i + 1)) assert.ok(apart(b, c), `${id} and ${other} are apart`);
+    if (id !== 'execute' && !b.folded) assert.ok(b.h >= head + rowsOf(shape.pile[id], b.cols) + pad, `${id} has room for ${shape.pile[id]}`);
+  }
+  assert.equal(plan.units.filter(Boolean).length, units.length, 'each unit has a place');
+  const open = plan.units.filter((p) => !p.folded);
+  for (const [i, p] of open.entries()) {
+    assert.ok(inside(p, plan.blocks.execute), `${p.c.n.name} is in the execution units`);
+    const peak = shape.byUnit.get(p.c.u);
+    assert.ok(p.h >= p.hdr + rowsOf(peak || 1, p.c.cols) + (p.c.label ? 2 : pad), `${p.c.n.name} has room`);
+    if (peak) assert.ok(p.w >= 2 * pad + p.c.label + Math.min(peak, p.c.cols) * (shape.tokW + tg) - tg, `${p.c.n.name} is wide enough`);
+    const text = Math.max(p.c.n.name.length * font, ...p.c.lines.map((l) => l.length * small)) * CH;
+    assert.ok(p.w >= text + 2 * pad, `${p.c.n.name} has its text inside`);
+    for (const q of open.slice(i + 1)) assert.ok(apart(p, q), `${p.c.n.name} and ${q.c.n.name} are apart`);
+  }
+  for (const b of plan.bands) if (b.folded) assert.ok(plan.blocks.execute.w >= 2 * pad + `${KIND[b.band]}: 99 instructions`.length * small * CH, `${b.band} has its text inside`);
+  assert.deepEqual(plan.bands.map((b) => b.folded), plan.bands.map((b) => folded(b.band)));
+}
+
+test('200 random runs: a pane has the largest text that shows all of the diagram, and scrolls only if the text would get too small', () => {
+  const seen = { roles: 0, names: 0, scroll: 0 };
+  for (let i = 0; i < 200; i++) {
+    const run = randomRun();
+    const [w, h] = [900 + below(1100), 200 + below(1000)];
+    const plan = fitFlow(run.units, run.shape, run.folded, w, h);
+    check(plan, run);
+    const fits = (plan.H + 1) * plan.scale <= h;
+    const lanes = plan.units[0].c.label > 0;
+    seen[!fits ? 'scroll' : lanes ? 'names' : 'roles']++;
+    assert.ok((plan.W + 1) * plan.scale <= w + 1e-6, `run ${i} is not wider than ${w}`);
+    assert.ok(fits ? plan.scale >= (lanes ? 0.85 : 1) && plan.scale <= 1.25 : plan.scale === 1, `run ${i}: ${plan.scale}`);
+    // no plan that is better fits: with the roles, or with larger text
+    const next = fits ? plan.scale / 0.98 : 0.86;
+    for (const [scale, l] of [...(lanes ? [[1, false]] : []), ...(next < 1.26 ? [[next, lanes]] : [])]) {
+      for (const side of [1, 2, 3, 4, 0]) {
+        const p = planFlow(run.units, run.shape, run.folded, w / scale - 1, side, l);
+        assert.ok((p.H + 1) * scale > h || !p.wide, `run ${i}: a better plan with ${side} beside`);
+      }
+    }
+  }
+  assert.ok(Math.min(...Object.values(seen)) > 20, `each kind of plan: ${JSON.stringify(seen)}`);
+});
+
+test('a pane that is narrow or has no size has text of 10 px or more', () => {
+  for (let i = 0; i < 50; i++) {
+    const run = randomRun();
+    for (const [w, h] of [[0, 0], [5, 900], [300, 400], [430, 870], [600, 900], [900, 5]]) {
+      const plan = fitFlow(run.units, run.shape, run.folded, w, h);
+      check(plan, run);
+      assert.ok(plan.scale === 0.85 || (plan.scale > 0.85 && plan.scale <= 1.25 && (plan.W + 1) * plan.scale <= w + 1e-6), `${w} x ${h}`);
+    }
+  }
+});
+
+test('300 random runs: one column has the stages from top to bottom at full text size', () => {
+  for (let i = 0; i < 300; i++) {
+    const run = randomRun();
+    const plan = planFlow(run.units, run.shape, run.folded, FLOW.W + below(1200));
+    check(plan, run);
+    const { dispatch, waiting, execute, retire } = plan.blocks;
+    assert.equal(plan.scale, undefined);
+    assert.ok(dispatch.y + dispatch.h < execute.y && waiting.y + waiting.h < execute.y && execute.y + execute.h < retire.y, 'top to bottom');
+  }
+});

@@ -1,0 +1,116 @@
+// The places of the boxes of the CPU flow. All sizes come from the peaks of the run, so no box
+// moves while the user steps.
+export const FLOW = { W: 700, gap: 24, pad: 6, head: 22, name: 18, tokH: 18, tg: 3, font: 12, title: 14, small: 12, line: 13, band: 16, ug: 6 };
+// unit kinds: the band word for units without a role line, and the legend's words
+export const KIND = { int: 'integer', branch: 'branch', slow: 'slow (divider)', vec: 'FP/vector', mem: 'memory' };
+export const markW = 14; // the space of the mark that folds a block
+export const CH = 0.62; // monospace advance per em; shortcut: estimates label widths, measure them if a font is wider
+
+export const kindOf = (unit) => (unit.cluster === 'other' || /div/i.test(unit.name) ? 'slow' : unit.cluster in KIND ? unit.cluster : 'int');
+
+const { gap, pad, head, name: nameH, tokH, tg, font, title, small, line: lineH, band: bandH, ug } = FLOW;
+const textW = (s, f) => Math.ceil(s.length * CH * f);
+
+// The boxes of a drawing that is W wide. With `side` = 0 the stages go from top to bottom. If not, they go
+// from left to right, and the blocks beside the units are `side` instructions wide. With `lanes`, a unit has
+// its name on the left of its instructions and no role lines, which needs much less height.
+export function planFlow(units, { pile, byUnit, tokW }, folded, W, side = 0, lanes = false) {
+  const step = tokW + tg;
+  const colsIn = (w) => Math.max(1, Math.floor((w - 2 * pad + tg) / step));
+  const stackH = (rows) => rows * tokH + (rows - 1) * tg;
+  const box = (id, x, y, w) => {
+    const [cols, hides] = [colsIn(w), id !== 'dispatch' && folded(id)];
+    const inside = hides ? (side ? lineH : 0) : stackH(Math.ceil(Math.max(pile[id], 1) / cols));
+    return { x, y, w, h: head + inside + pad, cols, folded: hides };
+  };
+  const sideW = (id) => Math.max((folded(id) ? 1 : side) * step - tg, textW('99 instructions', small)) + 2 * pad;
+  const half = (W - gap) / 2;
+  const [before, after] = side ? [sideW('waiting'), sideW('retire')] : [half, W];
+  const dispatch = box('dispatch', 0, 0, before);
+  const waiting = side ? box('waiting', 0, dispatch.h + gap, before) : box('waiting', half + gap, 0, half);
+  const [execX, execY] = side ? [before + gap, 0] : [0, Math.max(dispatch.h, waiting.h) + gap];
+  const execW = side ? W - execX - gap - after : W;
+  // execution ports, as in vendor block diagrams: one box per unit with its name and role lines on
+  // top, grouped into int, vec and mem bands. Branch is int's last column; dividers and other slow
+  // units fold into int as a row of their own, tinted and dashed.
+  const cols = units.map((n, u) => {
+    const kind = kindOf(n);
+    const lines = lanes ? [] : n.role ? n.role.split(' / ') : [KIND[kind]];
+    const label = lanes ? textW(n.name, font) + pad : 0; // the space on the left of the instructions
+    const inside = lanes ? label + (byUnit.get(u) ?? 0) * step - tg : Math.max(textW(n.name, font), ...lines.map((l) => textW(l, small)), tokW);
+    const w = Math.min(execW - 4 * pad, inside + 2 * pad);
+    return { u, n, kind, lines, label, w, least: lanes ? label + tokW : inside, cols: colsIn(w - label), band: kind === 'vec' || kind === 'mem' ? kind : 'int' };
+  });
+  const rank = { int: 0, vec: 0, mem: 0, branch: 1, slow: 2 };
+  const foot = lanes ? 2 : pad;
+  const places = [];
+  const bands = [];
+  let y = execY + head;
+  for (const band of ['int', 'vec', 'mem']) {
+    const list = cols
+      .filter((c) => c.band === band)
+      .sort((a, b) => rank[a.kind] - rank[b.kind] || (a.n.port != null && b.n.port != null ? a.n.port - b.n.port : 0) || a.n.name.localeCompare(b.n.name, 'en', { numeric: true }));
+    if (!list.length) continue;
+    bands.push({ band, y, folded: folded(band) });
+    y += bandH;
+    if (folded(band)) {
+      for (const c of list) places[c.u] = { x: execX + 2 * pad, y: y - bandH, w: tokW, h: bandH, c, folded: true };
+      y += ug;
+      continue;
+    }
+    let row = [];
+    const flush = () => {
+      if (!row.length) return;
+      const hdr = lanes ? foot : nameH + Math.max(...row.map((c) => c.lines.length)) * lineH;
+      const rows = Math.max(...row.map((c) => Math.ceil((byUnit.get(c.u) || 1) / c.cols)));
+      let x = execX + 2 * pad;
+      for (const c of row) {
+        // the row shares its header line, each box fits its own pile over the run
+        places[c.u] = { x, y, w: c.w, h: hdr + stackH(Math.ceil((byUnit.get(c.u) || 1) / c.cols)) + foot, hdr, c };
+        x += c.w + ug;
+      }
+      y += hdr + stackH(rows) + foot + (lanes ? tg : ug);
+      row = [];
+    };
+    for (const c of list) {
+      const used = row.reduce((s, r) => s + r.w + ug, 2 * pad);
+      // a full row, or the first slow unit, starts a new row
+      if (row.length && (used + c.w > execW - 2 * pad || (c.kind === 'slow' && row.at(-1).kind !== 'slow'))) flush();
+      row.push(c);
+    }
+    flush();
+  }
+  // tokens executing on no unit (no resource use) wait in a strip under the ports
+  const noUnit = { x: execX + pad, y, cols: colsIn(execW) };
+  if (pile.noUnit) y += stackH(Math.ceil(pile.noUnit / noUnit.cols)) + ug;
+  const execute = { x: execX, y: execY, w: execW, h: y - ug + pad - execY };
+  const retire = side ? box('retire', W - after, 0, after) : box('retire', 0, execY + execute.h + gap, W);
+  const blocks = { dispatch, waiting, execute, retire };
+  const H = Math.max(...Object.values(blocks).map((b) => b.y + b.h));
+  // the blocks beside each other end at one line
+  if (side) for (const b of [waiting, execute, retire]) if (!b.folded) b.h = H - b.y;
+  // each unit has the width of its text and of an instruction, and each block at the top the width of its heading
+  const foldedW = bands.filter((b) => b.folded).map((b) => markW + textW(`${KIND[b.band]}: 99 instructions`, small));
+  const wide = execW >= Math.max(...cols.map((c) => c.least), ...foldedW) + 6 * pad && (side || half > Math.max(tokW, textW('Waiting: 99 instructions', title)) + 4 * pad);
+  return { W, H, side, blocks, units: places, noUnit, bands, wide };
+}
+
+const LARGEST = 1.25; // the text is at most 15 px
+const SMALLEST = 0.85; // and at least 10 px, if this shows all of the drawing
+const BAR = 16; // the width of a scroll bar
+// The plan for a pane of w x h px: the largest text that shows all of the drawing. The units have their roles
+// if that fits at the size of the text in one column. In a pane that is too low for all of the drawing, the
+// text has that size, or less in a narrow pane, and the drawing scrolls.
+export function fitFlow(units, shape, folded, w, h) {
+  const plans = (W, lanes) => [1, 2, 3, 4, 0].map((side) => planFlow(units, shape, folded, W, side, lanes)).filter((p) => p.wide);
+  for (const lanes of [false, true]) {
+    for (let scale = LARGEST; scale >= (lanes ? SMALLEST : 1); scale *= 0.98) {
+      const plan = plans(w / scale - 1, lanes).find((p) => (p.H + 1) * scale <= h); // the view box has half a line width on each side
+      if (plan) return { ...plan, scale };
+    }
+  }
+  const room = Math.max(w - BAR, 0);
+  let lowest;
+  for (let W = room - 1; !lowest; W += 20) [lowest] = plans(W, true).sort((a, b) => a.H - b.H);
+  return { ...lowest, scale: Math.min(1, Math.max(SMALLEST, room / (lowest.W + 1))) };
+}

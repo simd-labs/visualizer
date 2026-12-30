@@ -416,6 +416,7 @@ const tasks = {
     let cycle = 0;
     while (cycle < 40 && !(await chain.count())) await atCycle(page, ++cycle);
     await expect(chain).toHaveClass('flow-result is-limit');
+    await page.locator('#flow-legend-fold summary').click(); // in a pane the key starts closed
     await expect(page.locator('#flow-chain-key')).toBeVisible();
     await expect(page.locator('#flow-list li', { hasText: ' 1:vfmadd231ps:4 ' })).toContainText('YMM0 comes from 0:vfmadd231ps:4');
     const gap = await page.evaluate(() => {
@@ -431,8 +432,8 @@ const tasks = {
   },
 
   async 'a block of the CPU flow folds to its name and the number of its instructions'(page) {
+    await page.setViewportSize({ width: 990, height: 768 }); // one column, where the diagram has its own height
     await run(page, oneAccumulator);
-    await flowInFront(page);
     await atCycle(page, 8);
     const all = await page.locator('.flow-token').count();
     for (const id of ['waiting', 'int', 'vec', 'mem', 'retire']) {
@@ -496,12 +497,84 @@ Object.assign(tasks, {
     await expect.poll(tops).toEqual([0, 0, 0, 0, 0]);
     await wheel('#run-form');
     await expect.poll(tops).toEqual([90, 90, 0, 0, 0]);
+    await wheel('#flow-panel'); // it shows all of its diagram
     await wheel('#answer');
     await expect.poll(tops).toEqual([90, 90, 90, 0, 0]);
-    await wheel('#flow-panel');
-    await expect.poll(tops).toEqual([90, 90, 90, 90, 0]);
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
     for (const sel of ['#run', '#flow-play']) expect(await onScreen(page, sel), sel).toBe(true);
+  },
+
+  async 'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    await atCycle(page, 14);
+    // the size of the text, the width that the diagram does not use, and what is out of the pane
+    const flow = () => page.evaluate(() => {
+      const [panel, root] = ['#flow-panel', '#flow svg'].map((s) => document.querySelector(s));
+      const pane = panel.getBoundingClientRect();
+      const out = [...root.querySelectorAll('.flow-block, .flow-unit, .flow-token')].filter((g) => { const r = g.getBoundingClientRect(); return r.x < pane.x || r.y < pane.y || r.right > pane.right || r.bottom > pane.bottom; });
+      const scale = root.getScreenCTM().a;
+      const box = root.parentNode;
+      return { text: 12 * scale, free: Math.floor(Math.abs(root.clientWidth - scale * root.viewBox.baseVal.width)), out: out.length, scroll: [panel, box].flatMap((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]) };
+    });
+    const whole = { text: expect.any(Number), free: 0, out: 0, scroll: [0, 0, 0, 0] };
+    const first = await flow();
+    expect(first).toEqual(whole);
+    const bar = page.locator('.splitter.is-row').last();
+    const resize = async (change) => { // to the end of the new drawing
+      await page.locator('#flow svg').evaluate((e) => (e.id = 'old-flow'));
+      await change();
+      await expect(page.locator('#old-flow')).toHaveCount(0);
+    };
+    const drag = (x, scrolled = false) => resize(async () => {
+      await bar.hover();
+      await page.mouse.down();
+      await page.mouse.move(x, 400, { steps: 3 });
+      if (!scrolled) expect(await flow(), 'in the drag').toMatchObject({ out: 0, scroll: [0, 0, 0, 0] });
+      await page.mouse.up();
+    });
+    await drag(500);
+    expect(await flow()).toEqual(whole);
+    expect((await flow()).text).toBeGreaterThan(first.text + 1);
+    // in a pane that is too low, the text keeps its size, and the diagram scrolls below the tabs and above the key
+    await resize(() => page.setViewportSize({ width: 1100, height: 600 }));
+    expect(await flow()).toMatchObject({ text: expect.closeTo(12, 1), scroll: [0, 0, 0, expect.any(Number)] });
+    expect((await flow()).scroll[3]).toBeGreaterThan(50);
+    await page.locator('#flow').evaluate((e) => (e.scrollTop = 20));
+    await page.locator('#theme-toggle').click();
+    expect(await page.locator('#flow').evaluate((e) => e.scrollTop), 'a new drawing keeps the place').toBe(20);
+    // the results go between two rows of units, not across an instruction
+    let results = 0;
+    for (let cycle = 5; cycle < 30; cycle++) {
+      await atCycle(page, cycle);
+      const [all, crossing] = await page.evaluate(() => {
+        const tokens = [...document.querySelectorAll('.flow-token rect')].map((r) => r.getBBox());
+        const lines = [...document.querySelectorAll('.flow-result polyline')].map((l) => [...l.points].slice(1, 3));
+        return [lines, lines.filter(([a, b]) => tokens.some((t) => a.y > t.y && a.y < t.y + t.height && Math.max(a.x, b.x) > t.x && Math.min(a.x, b.x) < t.x + t.width))].map((l) => l.length);
+      });
+      results += all;
+      expect(crossing, `cycle ${cycle}`).toBe(0);
+    }
+    expect(results).toBeGreaterThan(10);
+    for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }, wide]) {
+      await resize(() => page.setViewportSize(size));
+      expect(await flow(), `${size.width} x ${size.height}`).toEqual(whole);
+    }
+    await drag(1080);
+    expect(await flow()).toEqual(whole);
+    expect((await flow()).text).toBeLessThan(first.text - 1);
+    // in a pane that is too narrow, the text stays at 10 px, and the diagram scrolls
+    await drag(1450);
+    expect(await flow()).toMatchObject({ text: expect.closeTo(10.2, 1), scroll: [0, 0, expect.any(Number), expect.any(Number)] });
+    expect((await flow()).scroll[2]).toBeGreaterThan(50);
+    await drag(1080, true);
+    expect(await flow()).toEqual(whole);
+    // the key starts closed, and takes its height from the diagram
+    const key = page.locator('#flow-legend-fold');
+    await expect(key).not.toHaveAttribute('open');
+    await key.locator('summary').click();
+    await expect.poll(flow).toMatchObject({ scroll: [0, 0, 0, expect.any(Number)] });
+    await expect(key.locator('.flow-kind').last()).toBeInViewport({ ratio: 1 });
   },
 
   async 'panes: a splitter sets the size of two panes, and the charts follow'(page) {
@@ -521,7 +594,7 @@ Object.assign(tasks, {
     // a hidden pane costs no layout, so a drag with a long loop is as fast as with a short one
     expect(await page.locator('.is-off').evaluateAll((l) => l.map((e) => getComputedStyle(e).contentVisibility))).toEqual(Array(6).fill('hidden'));
     expect((await place(page, '#flow-panel')).right).toBeCloseTo(flow.right, 0);
-    expect(await page.locator('#flow').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    expect(await page.locator('#flow-panel').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0); // only the diagram scrolls in a narrow pane
     await expect.poll(sideways).toBe(0); // the timeline is drawn again
     await page.locator('#timeline').evaluate((e) => e.scrollTo(0, 200));
     await bar.press('ArrowRight');
@@ -747,6 +820,7 @@ const defects = {
   'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],
   'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline': ['../style.css', ', :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))', ''],
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
+  'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane': ['../style.css', '#flow svg { width: 100%; height: 100%;', '#flow svg {'],
   'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],
   'panes: a tab goes to each side of a pane, into its tabs and to a full side': ['layout.js', "side === 'left' || side === 'above' ? [group", "side === 'left' ? [group"],
   'panes: the menu and the arrow keys do the same without a drag': ['layout.js', 'panes.get(activeOf(n)).before(frame)', 'bars.append(frame)'],

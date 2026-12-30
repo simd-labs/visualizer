@@ -1299,16 +1299,16 @@ test('1400px: every flow diagram has the width of its pane, and nothing is clipp
     const r = await page.evaluate(() => {
       const flow = document.getElementById('flow');
       const svgEl = flow.querySelector('svg');
-      const panel = flow.closest('.panel').getBoundingClientRect();
+      const panel = flow.getBoundingClientRect();
       const box = svgEl.getBoundingClientRect();
       const out = [];
-      // no box between the SVG and the page may clip, and only the pane scrolls, downwards
+      // no box between the SVG and the page may clip, and only the box of the diagram scrolls, downwards
       for (let el = svgEl.parentElement; el && el !== document.body; el = el.parentElement) {
         const cs = getComputedStyle(el);
-        if ((!el.dataset.pane && el.scrollHeight > el.clientHeight + 1) || el.scrollWidth > el.clientWidth + 1) out.push(`${el.id || el.className} overflows`);
-        if (/auto|scroll|hidden|clip/.test(cs.overflowX + cs.overflowY) && !el.dataset.pane) out.push(`${el.id || el.className} clips (${cs.overflowX} ${cs.overflowY})`);
+        if ((el !== flow && el.scrollHeight > el.clientHeight + 1) || el.scrollWidth > el.clientWidth + 1) out.push(`${el.id || el.className} overflows`);
+        if (/auto|scroll|hidden|clip/.test(cs.overflowX + cs.overflowY) && el !== flow && !el.dataset.pane) out.push(`${el.id || el.className} clips (${cs.overflowX} ${cs.overflowY})`);
       }
-      if (box.left < panel.left || box.right > panel.right + 0.5 || box.bottom > panel.top + flow.closest('.panel').scrollHeight + 0.5) out.push('svg leaves its panel');
+      if (box.left < panel.left || box.right > panel.right + 0.5 || box.bottom > panel.top + flow.scrollHeight + 0.5) out.push('svg leaves its box');
       if (box.height > innerHeight) out.push(`svg is ${box.height}px tall, taller than the window`);
       // every drawn element sits inside the SVG's box
       for (const el of svgEl.querySelectorAll('rect, text')) {
@@ -1357,7 +1357,8 @@ test('the timeline box scrolls sideways when its cycles are wider than the colum
 });
 
 // heatmap in-cell values print at 11px by design (they squeeze a number into
-// a 26-32px cell); every other SVG label renders at least `min` px tall
+// a 26-32px cell), and the CPU flow at 10px or more if a low pane then shows all
+// of it, without the roles; every other SVG label renders at least `min` px tall
 for (const [width, min] of [[1400, 12], [800, 11]]) {
   test(`${width}px: every SVG label renders at least ${min}px tall`, async ({ page }) => {
     test.setTimeout(180000); // five llvm-mca runs
@@ -1373,6 +1374,8 @@ for (const [width, min] of [[1400, 12], [800, 11]]) {
       });
       const small = await page.evaluate((min) => {
         const out = [];
+        const flow = document.getElementById('flow');
+        const whole = flow.scrollHeight <= flow.clientHeight && flow.scrollWidth <= flow.clientWidth && !flow.querySelector('.role');
         let n = 0;
         for (const t of document.querySelectorAll('#out svg text')) {
           if (!t.textContent) continue;
@@ -1380,7 +1383,7 @@ for (const [width, min] of [[1400, 12], [800, 11]]) {
           // glyph height in screen pixels: font-size times the SVG's scale
           const m = t.getScreenCTM();
           const h = parseFloat(getComputedStyle(t).fontSize) * Math.hypot(m.c, m.d);
-          const floor = t.classList.contains('heat-val') ? Math.min(min, 11) : min;
+          const floor = t.classList.contains('heat-val') ? Math.min(min, 11) : whole && min === 12 && flow.contains(t) ? 10 : min;
           if (h < floor - 0.01) out.push(`${t.closest('[id]').id}: "${t.textContent}" ${h.toFixed(1)}px`);
         }
         return n === 0 ? ['no labels'] : out;

@@ -78,7 +78,8 @@ the hardware does not have this limit.
 In a window of 1000 x 480 px or more, each part of the page is a pane with its own scroll.
 The page starts with the assembly beside one result, and the other results are tabs:
 
-- Drag the bar between two panes to set their sizes.
+- Drag the bar between two panes to set their sizes. The CPU flow shows all of its diagram,
+  with larger text in a larger pane. It scrolls only if the text would get smaller than 10 px.
 - Drag a tab to a side of a pane to split it, to the middle to add a tab, or to the edge
   of the window to get the full side. `Escape` stops the drag.
 - `⋯` moves the pane without a drag. The other two buttons maximize and close it.
@@ -99,9 +100,11 @@ The CPU flow diagram shows the dispatch, scheduler-waiting,
 scheduler-ready, execution-unit and retire blocks, with one box per real unit
 from the CPU's scheduling model. Issue events from the
 `-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
-token on its exact busy unit. The layout follows the usual CPU block diagram:
-the queues across the top, one box per execution port below them, retire at
-the bottom. A cycle slider with play and step buttons (and a 1 to 30 cycles/s
+token on its exact busy unit. The layout follows the usual CPU block diagram,
+with one box per execution port between the queues and retire. In a pane the
+diagram takes the order and the size that fit. The key starts closed, and a small
+pane shows the name of each unit without its roles. In one column the stages go from
+top to bottom. A cycle slider with play and step buttons (and a 1 to 30 cycles/s
 speed slider for play) moves
 the tokens cycle by cycle, highlights the same column in the timeline, and
 updates an aria-live line with the cycle and busy units. Dropped JSON without

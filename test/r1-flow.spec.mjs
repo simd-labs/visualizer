@@ -1,5 +1,5 @@
 // Round-1 flow-area fixes: unit roles spelled out, token notation in the
-// legend, flow text at least 11px at 800px.
+// legend, the size of the flow text.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { lookup } from '../src/unit-names.js';
@@ -39,8 +39,8 @@ test('flow legend explains the iteration:mnemonic:line token labels', async ({ p
   await expect(page.locator('#flow-legend')).toContainText('iteration:mnemonic:line');
 });
 
-test('flow text renders at least 12px at 1400px and 11px at 800px', async ({ page }) => {
-  for (const [width, min] of [[1400, 12], [800, 11]]) {
+test('flow text renders at least 10px in a pane and 11px in one column', async ({ page }) => {
+  for (const [width, min] of [[1400, 10], [800, 11]]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await dropJson(page, 'znver4.issue.json');
@@ -55,4 +55,13 @@ test('flow text renders at least 12px at 1400px and 11px at 800px', async ({ pag
     expect(sizes.length).toBeGreaterThan(10);
     for (const s of sizes) expect(s).toBeGreaterThanOrEqual(min - 0.01);
   }
+});
+
+test('the lowest pane has one scroll bar, the one of the diagram', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 480 });
+  await page.goto('/');
+  await dropJson(page, 'znver4.issue.json');
+  const hidden = await page.evaluate(() => ['flow-panel', 'flow'].map((id) => document.getElementById(id)).map((e) => e.scrollHeight - e.clientHeight));
+  expect(hidden[0]).toBe(0);
+  expect(hidden[1]).toBeGreaterThan(50);
 });

@@ -349,6 +349,12 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
   #timeline-panel { container-type: size; }
   #timeline { max-height: max(10rem, calc(100cqh - 7rem)); }
   @container (min-width: 1200px) { #timeline { max-height: max(10rem, calc(100cqh - 3.5rem)); } } /* the text above it has one line */
+  /* the diagram has the size that its pane leaves, and its text gets larger and smaller with it */
+  #flow-panel { display: flex; flex-direction: column; scrollbar-gutter: auto; }
+  #flow { flex: 1; padding: 0 1px; overflow: auto; } /* a pane too small for the diagram scrolls it; the padding keeps the outer lines whole */
+  #flow:has(~ #flow-legend-fold[open]) { min-height: 10rem; } /* the open key does not take all of the height */
+  #flow svg { width: 100%; height: 100%; text-rendering: geometricPrecision; } /* without this, the letters of small text get wider than their box */
+  #flow-panel > :not(#flow) { flex: none; }
   .cycle-bar { margin: 0 5px; }
   /* the player goes with the CPU flow and the timeline; a hidden one keeps its width, because pinCycleBar measures it */
   body:is(:has(#out[hidden]), :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))) .cycle-bar { position: absolute; left: 0; right: 0; visibility: hidden; }
@@ -367,6 +373,8 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
 .splitter { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--w) * 1% - 5px); height: calc(var(--h) * 1% - 5px); touch-action: none; user-select: none; }
 .splitter.is-row { width: 5px; margin-left: -5px; cursor: col-resize; }
 .splitter.is-col { height: 5px; margin-top: -5px; cursor: row-resize; }
+.splitter::before { content: ''; position: absolute; inset: 0; margin: auto; width: 3px; height: 2.5rem; border-radius: 2px; background: var(--border-strong); } /* the grip */
+.splitter.is-col::before { width: 2.5rem; height: 3px; }
 @media (pointer: coarse) { .splitter::after { content: ''; position: absolute; inset: -8px; } }
 .splitter:hover, .splitter:active, .splitter:focus-visible { background: var(--accent); outline: none; }
 .drop-mark { z-index: 1; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--accent-glow); }
@@ -504,7 +512,6 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
   pointer-events: none;
   background: linear-gradient(to left, var(--surface), transparent);
 }
-/* The flow diagram never scrolls: render.js draws it to the panel's width. */
 /* the timeline's head stays tight: the heading, note, details and legend flow
    inline with tight line boxes, so the chart box starts within 60px of the heading */
 #h-timeline { display: inline; margin-right: 0.6rem; vertical-align: baseline; line-height: 1.15; }
