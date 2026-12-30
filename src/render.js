@@ -1319,7 +1319,7 @@ function setFlowCycle(model, cycle, motion = null) {
     }
     const rectAttrs = { x, y, width: tokW, height: tokH, rx: 3, fill: FLOW_COLORS.token, stroke: FLOW_COLORS.tokenEdge };
     // hollow and dashed, so it differs in shape from a solid active token; at 60% opacity the outline stays 3:1 on the unit box
-    if (inLatency) Object.assign(rectAttrs, { fill: FLOW_COLORS.hollow, 'stroke-dasharray': '2 2', opacity: 0.6 });
+    if (inLatency) Object.assign(rectAttrs, { fill: FLOW_COLORS.hollow, 'stroke-dasharray': '2 2', 'stroke-opacity': 0.6 });
     g.appendChild(svg('rect', rectAttrs));
     const lt = svg('text', { x: x + tokW / 2, y: y + tokH / 2, 'font-size': font, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: inLatency ? FLOW_COLORS.text : FLOW_COLORS.tokenText });
     lt.textContent = instanceLabel(model, t.iter, t.instr);
@@ -1376,7 +1376,7 @@ function setFlowCycle(model, cycle, motion = null) {
     const limit = chain.some((e) => e.from === model.rows[r.from].instr && e.to === model.rows[r.to].instr);
     const g = svg('g', { class: `flow-result${limit ? ' is-limit' : ''}`, 'data-from': r.from, 'data-to': r.to });
     const color = limit ? FLOW_COLORS.text : FLOW_COLORS.edge;
-    g.appendChild(svg('polyline', { points: path.join(' '), fill: 'none', stroke: color, 'stroke-width': limit ? 2.5 : 1.5 }));
+    tg.prepend(svg('polyline', { class: 'flow-line', points: path.join(' '), fill: 'none', stroke: color, 'stroke-width': limit ? 2.5 : 1.5 })); // behind the instructions on its way
     const dot = svg('circle', { cx: x2, cy: y2, r: limit ? 5 : 4, fill: color, stroke: FLOW_COLORS.surface });
     g.appendChild(dot);
     tg.appendChild(g);

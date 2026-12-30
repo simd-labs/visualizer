@@ -529,7 +529,7 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 /* the headings shrink to inline so the head sits on one line; the legend stays a floated block */
 .flow-fold { cursor: pointer; }
 .flow-fold:hover path { fill: var(--text); }
-.flow-gone, .flow-result { pointer-events: none; }
+.flow-gone, .flow-line, .flow-result { pointer-events: none; }
 .scroll svg { display: block; overflow: visible; }
 .scroll svg text:not([fill]), #flow svg text:not([fill]) { fill: var(--text); }
 .legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1.25rem; font-size: 13px; color: var(--text-secondary); margin-bottom: 0.4rem; }

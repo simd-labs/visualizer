@@ -658,7 +658,7 @@ test('flow diagram: a token past its hold draws in execution with the latency st
   await expect(tok).toHaveAttribute('data-latency', '1');
   const rect = tok.locator('rect');
   await expect(rect).toHaveAttribute('stroke-dasharray', '2 2');
-  await expect(rect).toHaveAttribute('opacity', '0.6');
+  await expect(rect).toHaveAttribute('stroke-opacity', '0.6');
   // hollow, so the shape differs from a solid active token, not just its brightness
   await expect(rect).toHaveAttribute('fill', '#fff');
   // stacked on the event's last unit: centred across it, under its name

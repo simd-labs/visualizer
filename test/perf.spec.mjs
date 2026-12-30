@@ -549,11 +549,12 @@ Object.assign(tasks, {
       await atCycle(page, cycle);
       const [all, crossing] = await page.evaluate(() => {
         const tokens = [...document.querySelectorAll('.flow-token rect')].map((r) => r.getBBox());
-        const lines = [...document.querySelectorAll('.flow-result polyline')].map((l) => [...l.points].slice(1, 3));
+        const lines = [...document.querySelectorAll('.flow-line')].map((l) => [...l.points].slice(1, 3));
         return [lines, lines.filter(([a, b]) => tokens.some((t) => a.y > t.y && a.y < t.y + t.height && Math.max(a.x, b.x) > t.x && Math.min(a.x, b.x) < t.x + t.width))].map((l) => l.length);
       });
       results += all;
       expect(crossing, `cycle ${cycle}`).toBe(0);
+      await expect(page.locator('.flow-token ~ .flow-line'), 'a line goes behind the instructions').toHaveCount(0);
     }
     expect(results).toBeGreaterThan(10);
     for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }, wide]) {
