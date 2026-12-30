@@ -46,7 +46,9 @@ function statements(text) {
 
 const JUMPS = ['j', 'b', 'cb', 'tb', 'loop', 'c.b', 'c.j'];
 const CALLS = ['bl', 'jal', 'c.jal'];
-const isJump = (m) => JUMPS.some((start) => m.startsWith(start)) && !CALLS.includes(m);
+const BITS = ['bt', 'bs', 'blsi', 'blsr', 'blsm', 'blc', 'blend', 'bext', 'bzhi']; // x86, and a label can be their operand
+const isJump = (m) => JUMPS.some((start) => m.startsWith(start)) && !CALLS.includes(m) && !BITS.some((start) => m.startsWith(start));
+const isPrefix = (word) => ['cs', 'ds', 'data16', 'addr32', 'rex64'].includes(word) || word.startsWith('{'); // "ds jne a", "{disp32} jne a"
 
 // The lines (from 0) of each instruction and of each loop { from: label line, to: jump line }.
 export function parseAsm(text) {
@@ -65,7 +67,8 @@ export function parseAsm(text) {
     // a directive or an assignment is no instruction
     if (!mnemonic || mnemonic.startsWith('.') || mnemonic.includes('=') || operands[0] === '=') return;
     instructions.push(line);
-    if (isJump(mnemonic.toLowerCase())) jumps.push({ at, line, operands });
+    while (i < words.length - 1 && isPrefix(words[i].toLowerCase())) i++;
+    if (isJump(words[i].toLowerCase())) jumps.push({ at, line, operands: words.slice(i + 1) });
   });
   for (const name of labels.keys()) known.add(name);
   // "1b" is the last label 1 before the jump, "1f" the next one

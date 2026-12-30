@@ -23,6 +23,18 @@ test('jumps of each kind: b., cb, tb, loop, c.b, c.j and j', () => {
     'j a', 'beq a0, a1, a', 'bnez a0, a', 'c.bnez a0, a', 'c.j a', 'JNE a']) assert.deepEqual(loops(`a:\n  nop\n  ${jump}`), ['1-3'], jump);
 });
 
+test('a jump after an x86 prefix', () => {
+  for (const jump of ['ds jne a', 'CS jne a', '{disp32} jmp a', 'data16 jmp a', 'data16 rex64 jmp a', 'addr32 loop a']) assert.deepEqual(loops(`a:\n  nop\n  ${jump}`), ['1-3'], jump);
+  assert.deepEqual(loops('a:\n  nop\n  ds'), []);
+});
+
+test('an x86 bit instruction with a label as its operand is no jump', () => {
+  for (const code of ['btl $3, a', 'btsl %eax, a', 'bsfl a, %eax', 'bsr eax, a', 'blsrl a, %eax', 'blsi eax, a', 'blsmskl a, %eax', 'blcfilll a, %eax',
+    'blendps $1, a, %xmm0', 'bextrl %eax, a, %ecx', 'bzhil %eax, a, %ecx', 'ds bt a, eax']) assert.deepEqual(loops(`a:\n  nop\n  ${code}`), [], code);
+  // the AArch64 and RISC-V branches with the same first letters
+  for (const jump of ['bls a', 'blt a', 'ble a', 'bc.ne a', 'blez a0, a', 'bltu a0, a1, a']) assert.deepEqual(loops(`a:\n  nop\n  ${jump}`), ['1-3'], jump);
+});
+
 test('a call to an earlier label is no loop', () => {
   for (const call of ['bl a', 'jal a', 'jal ra, a', 'c.jal a', 'call a', 'callq a']) assert.deepEqual(loops(`a:\n  nop\n  ${call}`), [], call);
 });
