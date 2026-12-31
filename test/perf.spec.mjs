@@ -769,6 +769,7 @@ Object.assign(tasks, {
     });
     const unit = (name) => page.locator('.flow-unit').filter({ has: page.locator('text', { hasText: new RegExp(`^${name}$`) }) });
     const first = await order('vec');
+    const [p, q, r, ...others] = first;
     const drag = async (from, to) => {
       const [a, b] = [await unit(from).boundingBox(), await unit(to).boundingBox()];
       await page.mouse.move(a.x + 10, a.y + 8);
@@ -778,9 +779,9 @@ Object.assign(tasks, {
       await page.mouse.up();
       await expect(page.locator('.is-held')).toHaveCount(0);
     };
-    await drag('FP0', 'FP2');
-    const moved = ['FP1', 'FP2', 'FP0', ...first.slice(3)];
-    expect([first.slice(0, 3), await order('vec')]).toEqual([['FP0', 'FP1', 'FP2'], moved]);
+    await drag(p, r);
+    const moved = [q, r, p, ...others];
+    expect(await order('vec')).toEqual(moved);
     // each instruction goes with its unit
     const inside = await page.locator('.flow-token[data-block="execute"]').evaluateAll((l) =>
       l.filter((e) => e.dataset.units).map((e) => {
@@ -792,29 +793,39 @@ Object.assign(tasks, {
     expect(inside).not.toContain(false);
     // a unit stays in its block
     const ints = await order('int');
-    await drag('FP1', ints[0]);
+    await drag(q, ints[0]);
     expect([await order('int'), await order('vec')]).toEqual([ints, moved]);
     // the keyboard: an arrow goes to the next unit, and Shift takes the unit along
     const at = (name) => page.locator(`.flow-place[aria-label="${name}"]`);
-    await at('FP1').press('ArrowRight');
-    await expect(at('FP2')).toBeFocused();
-    await at('FP2').press('Shift+ArrowRight');
-    await expect(at('FP2')).toBeFocused();
-    const keyed = ['FP1', 'FP0', 'FP2', ...first.slice(3)];
+    await at(q).press('ArrowRight');
+    await expect(at(r)).toBeFocused();
+    await at(r).press('Shift+ArrowRight');
+    await expect(at(r)).toBeFocused();
+    const keyed = [q, p, r, ...others];
     expect(await order('vec')).toEqual(keyed);
     // the browser keeps the order, also after a run for another CPU, here one with the same units
     await page.reload();
     await run(page, oneAccumulator, 'znver5');
-    expect(await order('vec')).toEqual(first);
+    expect(await order('vec')).not.toEqual(keyed);
     await page.locator('.flow-place').first().press('Shift+ArrowRight');
     await run(page, fourAccumulators);
     expect(await order('vec')).toEqual(keyed);
     await page.locator('#layout-toggle').click();
     await page.locator('#layout-reset').click();
     await front(page, '#flow');
-    await expect.poll(() => order('vec')).toEqual(first);
+    await expect.poll(() => order('vec')).not.toEqual(keyed);
     await atCycle(page, 14);
     expect(await list.textContent()).toBe(text);
+    // the order follows the size of the pane, and not the sizes that the pane had before
+    const orders = async () => [await order('int'), await order('vec'), await order('mem')];
+    const click = (...ids) => page.evaluate((l) => l.forEach((id) => document.getElementById(id).click()), ids);
+    await page.reload();
+    await run(page, fourAccumulators);
+    const fresh = await orders();
+    await click('layout-reset'); // the pane is higher behind another tab
+    await expect.poll(orders).not.toEqual(fresh);
+    await click('tab-flow-panel');
+    await expect.poll(orders).toEqual(fresh);
     // the units of the new rows have other widths: a unit that comes under the pointer in this way does not move
     await page.setViewportSize({ width: 800, height: 900 });
     await page.reload();
@@ -833,6 +844,54 @@ Object.assign(tasks, {
       expect(await order('mem'), `${by} px beside`).toEqual(after);
     }
     await page.mouse.up();
+  },
+
+  async 'panes: the units of the CPU flow stand where the results have a short way, and no line goes behind another unit'(page) {
+    const start = async () => {
+      await arrange(page);
+      await run(page, fourAccumulators);
+    };
+    const ways = () =>
+      page.evaluate(() => {
+        const slider = document.getElementById('flow-cycle');
+        const seen = { lines: 0, behind: 0, way: 0 };
+        const { a: scale, e: left, f: top } = document.querySelector('#flow svg').getScreenCTM();
+        const units = [...document.querySelectorAll('.flow-unit > rect:first-child')].map((r) => r.getBoundingClientRect());
+        for (slider.value = 0; ; slider.stepUp()) {
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+          for (const line of document.querySelectorAll('.flow-line')) {
+            const points = [...line.points].map((p) => [p.x * scale + left, p.y * scale + top]);
+            const [x, y] = points.at(-1);
+            const others = units.filter((u) => x < u.left || x > u.right || y < u.top || y > u.bottom);
+            seen.lines++;
+            for (const [i, [bx, by]] of points.slice(1).entries()) {
+              const [ax, ay] = points[i];
+              seen.way += (Math.abs(ax - bx) + Math.abs(ay - by)) / scale;
+              seen.behind += others.filter((u) => Math.max(ax, bx) > u.left + 1 && Math.min(ax, bx) < u.right - 1 && Math.max(ay, by) > u.top + 1 && Math.min(ay, by) < u.bottom - 1).length;
+            }
+          }
+          if (slider.value === slider.max) return seen;
+        }
+      });
+    await start();
+    const own = await ways();
+    expect(own.lines).toBeGreaterThan(20);
+    expect(own.behind).toBe(0);
+    // the way to a folded block is as short
+    await page.locator('#flow [data-fold="waiting"]').click();
+    const folded = await ways();
+    expect([folded.lines, folded.behind]).toEqual([own.lines, 0]);
+    expect(folded.way).toBeLessThan(1.1 * own.way);
+    await page.locator('#flow [data-fold="waiting"]').click();
+    // the same page with the units in their usual order
+    const source = readFileSync(new URL('../src/flow-plan.js', import.meta.url), 'utf8');
+    const body = source.replace('const least = best / 20;', 'const least = best;');
+    expect(body).not.toBe(source);
+    await page.route('**/src/flow-plan.js', (route) => route.fulfill({ contentType: 'text/javascript', body }));
+    await start();
+    const usual = await ways();
+    expect([usual.lines, usual.behind]).toEqual([own.lines, 0]);
+    expect(own.way).toBeLessThan(0.9 * usual.way);
   },
 
   async 'panes: the CPU flow goes to a window of its own, and comes back'(page) {
@@ -1168,6 +1227,7 @@ const defects = {
   'panes: the blocks of the CPU flow fill the height of the pane, and the user can move the borders between them': ['flow-plan.js', 'side[b.band] - b.h, side.cut', 'b.h, side.cut'],
   'panes: the lower edge of a pane opens its next tab below it, and puts it back': ['layout.js', 'above && !isAbove(e)', '!isAbove(e)'],
   'panes: the user can move a unit of the CPU flow to another place in its block': ['flow-plan.js', 'order.indexOf(a.u) - order.indexOf(b.u) || ', ''],
+  'panes: the units of the CPU flow stand where the results have a short way, and no line goes behind another unit': ['render.js', 'else links.push({ from, to, n: 1 });', ''],
   'panes: the CPU flow goes to a window of its own, and comes back': ['render.js', 'drawAway && setFlowCycle(currentFlowModel, cycle)', '{}'],
   'two separate pages have their own folds': ['render.js', ' || !(flowAlone || drawAway)', ''],
   'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],

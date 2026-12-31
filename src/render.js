@@ -5,7 +5,7 @@ import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
 import { analyze, limitRows } from './analysis.js';
 import { codeChoices, markLoop } from './code.js';
-import { FLOW, KIND, SIZES, CH, markW, kindOf, planFlow, fitFlow } from './flow-plan.js';
+import { FLOW, KIND, SIZES, CH, markW, kindOf, planFlow, fitFlow, routeOf, paneOrder } from './flow-plan.js';
 import { initLayout } from './layout.js';
 import { el, modelCheck, renderHeadline, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
 
@@ -1154,13 +1154,15 @@ function pinCycleBar(model) {
 function maxOccupancy(model) {
   const pile = { dispatch: 1, waiting: 1, execute: 1, retire: 1, noUnit: 0 };
   const byUnit = new Map();
+  const links = []; // the results that end a wait: `n` from a unit to the unit of the instruction that waited, or to Waiting
   const { maxCycle } = model.cycleIndex;
   const len = Math.max(...model.rows.map((r) => instanceLabel(model, r.iter, r.instr).length));
   const tokW = Math.ceil(len * CH * FLOW.font) + 8;
   for (let c = 0; c <= maxCycle; c++) {
     const counts = { dispatch: 0, waiting: 0, execute: 0, retire: 0, noUnit: 0 };
     const unitCounts = {};
-    for (const t of tokenPositionsAt(model, c)) {
+    const tokens = tokenPositionsAt(model, c);
+    for (const t of tokens) {
       // dispatched but not yet issued: waiting and ready share one area
       counts[t.stage === 'ready' ? 'waiting' : t.stage]++;
       // a token in the execute block parks somewhere: on every held unit,
@@ -1169,10 +1171,18 @@ function maxOccupancy(model) {
       for (const u of spots) unitCounts[u] = (unitCounts[u] || 0) + 1;
       if (t.stage === 'execute' && spots.length === 0) counts.noUnit++;
     }
+    for (const { unit: from, to: row } of model.results[c]) {
+      if (from === undefined) continue;
+      const { units, lastUnits } = tokens.find((t) => t.row === row);
+      const to = units[0] ?? lastUnits[0];
+      const same = links.find((l) => l.from === from && l.to === to);
+      if (same) same.n++;
+      else links.push({ from, to, n: 1 });
+    }
     for (const k in counts) pile[k] = Math.max(pile[k], counts[k]);
     for (const u in unitCounts) byUnit.set(+u, Math.max(byUnit.get(+u) || 1, unitCounts[u]));
   }
-  return { pile, byUnit, tokW };
+  return { pile, byUnit, tokW, links, orders: {} };
 }
 
 // Tearing down an old diagram clears the model and every handler before
@@ -1254,10 +1264,11 @@ function drawFlowBlocks(model) {
     document.getElementById('flow-legend').append(item);
   }
 
-  flowShape.order = (foldState['flow-order']?.[model.cpu] ?? []).map((name) => model.resources.indexOf(name));
-  flowLayout = docked()
-    ? fitFlow(model.units, flowShape, folded, host.clientWidth - 2, host.clientHeight, Object.fromEntries(Object.keys(SIZES).map((id) => [id, foldState[sizeKey(id)]]))) // less the padding
-    : planFlow(model.units, flowShape, folded, Math.max(FLOW.W, host.clientWidth - 1)); // 1px under the width: the viewBox is W + 1 wide and must not downscale
+  const lay = (folded, order, sizes) => docked()
+    ? fitFlow(model.units, { ...flowShape, order }, folded, host.clientWidth - 2, host.clientHeight, sizes) // less the padding
+    : planFlow(model.units, { ...flowShape, order }, folded, Math.max(FLOW.W, host.clientWidth - 1)); // 1px under the width: the viewBox is W + 1 wide and must not downscale
+  const order = foldState['flow-order']?.[model.cpu]?.map((name) => model.resources.indexOf(name)) ?? paneOrder(model.units, flowShape, folded, lay);
+  flowLayout = lay(folded, order, Object.fromEntries(Object.keys(SIZES).map((id) => [id, foldState[sizeKey(id)]])));
   const { W, H, side, scale, blocks, units, bands } = flowLayout;
   const { pad, head, name: nameH, tokH, tg: tgap, font, title, small, line: lineH, band: bandH } = FLOW;
   const root = svg('svg', { width: W + 1, height: H + 1, viewBox: `-0.5 -0.5 ${W + 1} ${H + 1}`, preserveAspectRatio: 'xMidYMin' });
@@ -1451,9 +1462,10 @@ function setFlowCycle(model, cycle, motion = null) {
     let x, y;
     let fold = null; // the folded block that hides the token
     let over = false; // no room for the token in its block
-    let gapX; // the middle of the gap on the right of its unit or block
+    let gapX; // the middle of the gap on the right of its block
+    let onUnit; // the one that has the token
     if (block === 'execute') {
-      const onUnit = inLatency ? t.lastUnits[0] : t.units[0];
+      onUnit = inLatency ? t.lastUnits[0] : t.units[0];
       if (onUnit !== undefined) {
         const k = onUnitCount[onUnit] || 0;
         onUnitCount[onUnit] = k + 1;
@@ -1462,7 +1474,6 @@ function setFlowCycle(model, cycle, motion = null) {
           ({ x, y } = units[onUnit]);
         } else {
           [x, y] = unitSlot(onUnit, k);
-          gapX = units[onUnit].x + units[onUnit].w + FLOW.ug / 2;
         }
       } else {
         const k = noUnitCount++;
@@ -1471,13 +1482,13 @@ function setFlowCycle(model, cycle, motion = null) {
       }
     } else {
       const b = blocks[block];
+      if (side && block === 'waiting') gapX = b.x + b.w + FLOW.gap / 2;
       if (b.folded) {
         fold = block;
         ({ x, y } = b);
       } else {
         x = b.x + pad + (n % b.cols) * step;
         y = b.y + head + Math.floor(Math.min(n, room[block]) / b.cols) * (tokH + tgap);
-        if (side && block === 'waiting') gapX = b.x + b.w + FLOW.gap / 2;
         over = n >= room[block];
       }
     }
@@ -1500,7 +1511,7 @@ function setFlowCycle(model, cycle, motion = null) {
     }
     if (fold) {
       hidden[fold] = (hidden[fold] ?? 0) + 1;
-      flowSpots.set(t.row, { x, y, g: null });
+      flowSpots.set(t.row, { x, y, g: null, gapX, unit: onUnit });
       continue;
     }
     if (over) {
@@ -1544,7 +1555,7 @@ function setFlowCycle(model, cycle, motion = null) {
     g.addEventListener('mouseenter', () => link?.highlightLine(model.lines?.[t.instr]));
     g.addEventListener('mouseleave', () => link?.highlightLine(null));
     tg.appendChild(g);
-    flowSpots.set(t.row, { x, y, g, gapX });
+    flowSpots.set(t.row, { x, y, g, gapX, unit: onUnit });
     if (motion) {
       const from = before.get(t.row) ?? { x, y, g: null };
       g.animate([{ transform: `translate(${from.x - x}px, ${from.y - y}px)`, opacity: from.g ? 1 : 0 }, { transform: 'none', opacity: 1 }], motion);
@@ -1566,17 +1577,13 @@ function setFlowCycle(model, cycle, motion = null) {
     n.textContent = ` ${hidden[t.dataset.count] ?? 0} instructions`;
     t.replaceChildren(`${t.dataset.name}:`, n);
   }
-  // each result that ends a wait in this cycle: out of the top of its unit, along the
-  // gap above the units, then down the gap beside the unit of the instruction that waited
+  // each result that ends a wait in this cycle: out of its unit, through the gaps between the units, to the
+  // instruction that waited
   const chain = model.analysis.limits.find((l) => l.chain)?.chain ?? [];
   for (const [k, r] of model.results[cycle].entries()) {
     if (r.unit === undefined) continue; // an instruction without a unit, such as an eliminated move
-    const { x: ux, y: uy, w } = units[r.unit];
-    const to = flowSpots.get(r.to);
-    const lane = uy - 1.5 - 1.5 * (k % 3); // below the heading of the units
-    const x1 = ux + w - 8;
-    const [x2, y2] = to.gapX ? [to.x + tokW, to.y + tokH / 2] : [to.x + tokW - 8, uy > to.y ? to.y + tokH : to.y];
-    const path = [[x1, uy], [x1, lane], ...(to.gapX ? [[to.gapX, lane], [to.gapX, y2]] : [[x2, lane]]), [x2, y2]];
+    const path = routeOf(flowLayout, tokW, r.unit, flowSpots.get(r.to), k);
+    const [x2, y2] = path.at(-1);
     const limit = chain.some((e) => e.from === model.rows[r.from].instr && e.to === model.rows[r.to].instr);
     const g = svg('g', { class: `flow-result${limit ? ' is-limit' : ''}`, 'data-from': r.from, 'data-to': r.to });
     const color = limit ? FLOW_COLORS.text : FLOW_COLORS.edge;
