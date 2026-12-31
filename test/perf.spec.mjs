@@ -537,7 +537,7 @@ Object.assign(tasks, {
     });
     await drag(500);
     await expect.poll(flow).toEqual(whole); // a slow drag has more than one new drawing
-    expect((await flow()).text).toBeGreaterThan(first.text);
+    expect((await flow()).text).toBeGreaterThan(first.text + 0.1); // not only by rounding
     // in a pane that is too low, the text keeps its size, and the diagram scrolls below the tabs and above the key
     await resize(() => page.setViewportSize({ width: 1100, height: 490 }));
     expect(await flow()).toMatchObject({ text: expect.closeTo(12, 1), scroll: [0, 0, 0, expect.any(Number)] });
