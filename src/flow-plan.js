@@ -15,7 +15,8 @@ const textW = (s, f) => Math.ceil(s.length * CH * f);
 // room for the peak of the run. With `side` they go from left to right: Waiting and Retire are one instruction
 // wide, or have the width `side[id]` of the user, and they show what fits in the height `side.h` of the pane.
 // With `lanes`, a unit has its name on the left of its instructions and no role lines, which needs much less height.
-export function planFlow(units, { pile, byUnit, tokW }, folded, W, side = null, lanes = false) {
+// `order` has the units in the order of the user.
+export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, side = null, lanes = false) {
   const step = tokW + tg;
   const colsIn = (w) => Math.max(1, Math.floor((w - 2 * pad + tg) / step));
   const stackH = (rows) => rows * tokH + (rows - 1) * tg;
@@ -50,9 +51,9 @@ export function planFlow(units, { pile, byUnit, tokW }, folded, W, side = null, 
   for (const band of ['int', 'vec', 'mem']) {
     const list = cols
       .filter((c) => c.band === band)
-      .sort((a, b) => rank[a.kind] - rank[b.kind] || (a.n.port != null && b.n.port != null ? a.n.port - b.n.port : 0) || a.n.name.localeCompare(b.n.name, 'en', { numeric: true }));
+      .sort((a, b) => order.indexOf(a.u) - order.indexOf(b.u) || rank[a.kind] - rank[b.kind] || (a.n.port != null && b.n.port != null ? a.n.port - b.n.port : 0) || a.n.name.localeCompare(b.n.name, 'en', { numeric: true }));
     if (!list.length) continue;
-    bands.push({ band, y, folded: folded(band) });
+    bands.push({ band, y, folded: folded(band), units: list.map((c) => c.u) });
     y += bandH;
     if (folded(band)) {
       for (const c of list) places[c.u] = { x: execX + 2 * pad, y: y - bandH, w: tokW, h: bandH, c, folded: true };

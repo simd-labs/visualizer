@@ -136,7 +136,8 @@ function requestAsm() {
 // its labels stay iteration:mnemonic.
 function modelOf(json, source) {
   const model = buildModel(json);
-  model.units = model.resources.map((r) => lookup(json.TargetInfo.CPUName, r));
+  model.cpu = json.TargetInfo.CPUName;
+  model.units = model.resources.map((r) => lookup(model.cpu, r));
   // null for an instruction that llvm-mca cannot place, such as one from a macro
   model.lines = source === undefined ? null : json.CodeRegions[0].LoopBoundsView.Lines;
   return model;
@@ -1030,8 +1031,9 @@ function onFlowFold(e) {
 }
 for (const type of ['click', 'keydown']) document.getElementById('flow').addEventListener(type, onFlowFold);
 
-// The user drags the border of Waiting or Retire, or presses an arrow key on it. A double click gives the
-// first width again. The listeners are on the pane, because each step makes a new drawing.
+// The user drags the border of Waiting or Retire, or a unit to the place of another unit of its block. The
+// arrow keys do the same, for a unit together with Shift. A double click on a border gives the first width
+// again. The listeners are on the pane, because each step makes a new drawing.
 {
   const host = document.getElementById('flow');
   const sizeOf = (e) => e.target.closest('.flow-size')?.dataset.size;
@@ -1039,31 +1041,66 @@ for (const type of ['click', 'keydown']) document.getElementById('flow').addEven
     setOpen(`flow-${id}-width`, px);
     redrawFlow();
   };
+  const unitAt = (e) => document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('.flow-unit')?.dataset.unit).find(Boolean);
+  const blockOf = (u) => flowLayout.bands.find((b) => b.units.includes(+u)).units;
+  const move = (u, to) => {
+    const next = flowLayout.bands.flatMap((b) => b.units);
+    const at = next.indexOf(+to);
+    next.splice(next.indexOf(+u), 1);
+    next.splice(at, 0, +u);
+    const { cpu, resources } = currentFlowModel;
+    setOpen('flow-order', { ...foldState['flow-order'], [cpu]: next.map((i) => resources[i]) });
+    redrawFlow();
+  };
+  const mark = (u) => host.querySelector(`.flow-unit[data-unit="${u}"]`).classList.add('is-held');
   let held = null;
+  let unit = null;
+  let over = null; // the unit under the pointer: one step for each unit that the pointer comes to
   host.addEventListener('pointerdown', (e) => {
-    held = e.button ? null : sizeOf(e);
-    if (!held) return;
+    if (e.button) return;
+    held = sizeOf(e);
+    unit = over = held ? undefined : unitAt(e);
+    if (!held && !unit) return;
     host.setPointerCapture(e.pointerId);
-    host.style.cursor = 'col-resize';
+    host.style.cursor = held ? 'col-resize' : 'grabbing';
+    if (unit) mark(unit);
   });
-  host.addEventListener('lostpointercapture', () => (host.style.cursor = ''));
+  host.addEventListener('lostpointercapture', () => {
+    host.style.cursor = '';
+    host.querySelector('.is-held')?.classList.remove('is-held');
+  });
   host.addEventListener('pointermove', (e) => {
-    if (!held || !host.hasPointerCapture(e.pointerId)) return;
-    const box = host.firstChild.getBoundingClientRect();
-    resize(held, (held === 'waiting' ? e.clientX - box.left : box.right - e.clientX) - (FLOW.gap / 2) * flowLayout.scale);
+    if (!host.hasPointerCapture(e.pointerId)) return;
+    if (held) {
+      const box = host.firstChild.getBoundingClientRect();
+      return resize(held, (held === 'waiting' ? e.clientX - box.left : box.right - e.clientX) - (FLOW.gap / 2) * flowLayout.scale);
+    }
+    const now = unitAt(e);
+    if (now === over) return;
+    over = now;
+    if (!now || now === unit || !blockOf(unit).includes(+now)) return;
+    move(unit, now);
+    mark(unit);
   });
   host.addEventListener('dblclick', () => held && resize(held, 0));
   host.addEventListener('keydown', (e) => {
-    const id = sizeOf(e);
+    const [id, u] = [sizeOf(e), e.target.closest('.flow-place')?.dataset.place];
     const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
-    if (!id || !step) return;
+    if (!step || !(id || u)) return;
     e.preventDefault();
-    resize(id, flowLayout.blocks[id].w * flowLayout.scale + (id === 'waiting' ? step : -step));
-    host.querySelector(`[data-size="${id}"]`).focus();
+    if (id) {
+      resize(id, flowLayout.blocks[id].w * flowLayout.scale + (id === 'waiting' ? step : -step));
+      return host.querySelector(`[data-size="${id}"]`).focus();
+    }
+    const all = blockOf(u);
+    const next = all[all.indexOf(+u) + Math.sign(step)] ?? u;
+    if (e.shiftKey) move(u, next);
+    host.querySelector(`[data-place="${e.shiftKey ? u : next}"]`).focus();
   });
 }
 document.getElementById('layout-reset').addEventListener('click', () => {
   for (const id of ['waiting', 'retire']) setOpen(`flow-${id}-width`, 0);
+  setOpen('flow-order', {});
   if (currentFlowModel) redrawFlow();
 });
 
@@ -1207,6 +1244,7 @@ function drawFlowBlocks(model) {
     document.getElementById('flow-legend').append(item);
   }
 
+  flowShape.order = (foldState['flow-order']?.[model.cpu] ?? []).map((name) => model.resources.indexOf(name));
   flowLayout = docked()
     ? fitFlow(model.units, flowShape, folded, host.clientWidth - 2, host.clientHeight, { waiting: foldState['flow-waiting-width'], retire: foldState['flow-retire-width'] }) // less the padding
     : planFlow(model.units, flowShape, folded, Math.max(FLOW.W, host.clientWidth - 1)); // 1px under the width: the viewBox is W + 1 wide and must not downscale
@@ -1285,6 +1323,16 @@ function drawFlowBlocks(model) {
     g.appendChild(svg('rect', { x: x - FLOW.gap, y: 0, width: FLOW.gap, height: H, rx: 3, fill: 'transparent' }));
     g.appendChild(svg('rect', { class: 'grip', x: x - FLOW.gap / 2 - 1.5, y: dispatch.h + FLOW.gap / 2 - 20, width: 3, height: 40, rx: 1.5 }));
     heads.appendChild(g);
+  }
+  // the units for the keyboard: a list for each block, with one stop of the Tab key
+  for (const b of bands) {
+    if (b.folded) continue;
+    const list = svg('g', { role: 'listbox', 'aria-label': `${KIND[b.band]} units`, 'aria-orientation': 'horizontal' });
+    for (const [i, u] of b.units.entries()) {
+      const { x, y, w, h, c } = units[u];
+      list.appendChild(svg('rect', { class: 'flow-place', 'data-place': u, role: 'option', tabindex: i ? -1 : 0, 'aria-label': c.n.name, 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight', x, y, width: w, height: h, rx: 3, fill: 'none' }));
+    }
+    heads.appendChild(list);
   }
   const tg = svg('g', { class: 'flow-tokens' });
   art.appendChild(tg);

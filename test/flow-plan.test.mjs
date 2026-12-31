@@ -18,7 +18,8 @@ function randomRun() {
   const byUnit = new Map(units.map((_, u) => [u, below(9)]));
   const pile = { dispatch: 1 + below(8), waiting: 1 + below(60), execute: 1, retire: 1 + below(110), noUnit: below(3) ? 0 : 1 + below(9) };
   const closed = new Set(BLOCKS.filter(() => !below(5)));
-  return { units, shape: { pile, byUnit, tokW: 60 + below(110) }, folded: (id) => closed.has(id) };
+  const shuffled = units.map((_, u) => [below(1000), u]).sort((a, b) => a[0] - b[0]).map(([, u]) => u);
+  return { units, shape: { pile, byUnit, tokW: 60 + below(110), order: below(2) ? shuffled : undefined }, folded: (id) => closed.has(id) };
 }
 const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w + 1e-6 && a.y + a.h <= b.y + b.h + 1e-6;
 const apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
@@ -50,6 +51,11 @@ function check(plan, { units, shape, folded }) {
   }
   for (const b of plan.bands) if (b.folded) assert.ok(plan.blocks.execute.w >= 2 * pad + `${KIND[b.band]}: 99 instructions`.length * small * CH, `${b.band} has its text inside`);
   assert.deepEqual(plan.bands.map((b) => b.folded), plan.bands.map((b) => folded(b.band)));
+  for (const { units: list, folded } of plan.bands) {
+    if (shape.order) assert.deepEqual(list, shape.order.filter((u) => list.includes(u)), 'the units have the order of the user');
+    const at = list.map((u) => plan.units[u]);
+    if (!folded) for (const [i, p] of at.slice(1).entries()) assert.ok(p.y > at[i].y || (p.y === at[i].y && p.x > at[i].x), 'line by line');
+  }
 }
 
 // Waiting and Retire are one instruction wide, or they have the width of the user up to one part of the pane.

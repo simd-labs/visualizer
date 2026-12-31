@@ -535,6 +535,9 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 #flow svg text { font-family: var(--font-mono); }
 /* the headings shrink to inline so the head sits on one line; the legend stays a floated block */
 .flow-fold { cursor: pointer; }
+.flow-unit { cursor: grab; user-select: none; }
+.flow-unit.is-held rect { stroke-width: 3; }
+.flow-place { pointer-events: none; }
 .flow-size { cursor: col-resize; touch-action: none; user-select: none; }
 .flow-size .grip { fill: var(--border-strong); }
 .flow-size:is(:hover, :focus-visible) .grip { fill: var(--accent); }

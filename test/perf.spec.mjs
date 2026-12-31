@@ -644,6 +644,67 @@ Object.assign(tasks, {
     await expect.poll(() => narrow('retire')).toBe(true);
   },
 
+  async 'panes: the user can move a unit of the CPU flow to another place in its block'(page) {
+    await arrange(page);
+    await run(page, fourAccumulators);
+    await atCycle(page, 14);
+    const list = page.locator('#flow-list');
+    const text = await list.textContent();
+    // the units of a block, line by line
+    const order = (kind) => page.locator(`.flow-unit[data-kind="${kind}"]`).evaluateAll((l) => {
+      const at = (e) => e.getBoundingClientRect();
+      return l.sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x).map((e) => e.querySelector('text').textContent);
+    });
+    const unit = (name) => page.locator('.flow-unit').filter({ has: page.locator('text', { hasText: new RegExp(`^${name}$`) }) });
+    const first = await order('vec');
+    const drag = async (from, to) => {
+      const [a, b] = [await unit(from).boundingBox(), await unit(to).boundingBox()];
+      await page.mouse.move(a.x + 10, a.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+      await expect(page.locator('.is-held')).toHaveCount(1);
+      await page.mouse.up();
+      await expect(page.locator('.is-held')).toHaveCount(0);
+    };
+    await drag('FP0', 'FP2');
+    const moved = ['FP1', 'FP2', 'FP0', ...first.slice(3)];
+    expect([first.slice(0, 3), await order('vec')]).toEqual([['FP0', 'FP1', 'FP2'], moved]);
+    // each instruction goes with its unit
+    const inside = await page.locator('.flow-token[data-block="execute"]').evaluateAll((l) =>
+      l.filter((e) => e.dataset.units).map((e) => {
+        const [t, u] = [e.firstChild, document.querySelector(`.flow-unit[data-unit="${e.dataset.units.split(' ')[0]}"] > rect`)].map((x) => x.getBoundingClientRect());
+        return t.x > u.x && t.right < u.right && t.y > u.y && t.bottom < u.bottom;
+      })
+    );
+    expect(inside.length).toBeGreaterThan(0);
+    expect(inside).not.toContain(false);
+    // a unit stays in its block
+    const ints = await order('int');
+    await drag('FP1', ints[0]);
+    expect([await order('int'), await order('vec')]).toEqual([ints, moved]);
+    // the keyboard: an arrow goes to the next unit, and Shift takes the unit along
+    const at = (name) => page.locator(`.flow-place[aria-label="${name}"]`);
+    await at('FP1').press('ArrowRight');
+    await expect(at('FP2')).toBeFocused();
+    await at('FP2').press('Shift+ArrowRight');
+    await expect(at('FP2')).toBeFocused();
+    const keyed = ['FP1', 'FP0', 'FP2', ...first.slice(3)];
+    expect(await order('vec')).toEqual(keyed);
+    // the browser keeps the order, also after a run for another CPU, here one with the same units
+    await page.reload();
+    await run(page, oneAccumulator, 'znver5');
+    expect(await order('vec')).toEqual(first);
+    await page.locator('.flow-place').first().press('Shift+ArrowRight');
+    await run(page, fourAccumulators);
+    expect(await order('vec')).toEqual(keyed);
+    await page.locator('#layout-toggle').click();
+    await page.locator('#layout-reset').click();
+    await front(page, '#flow');
+    await expect.poll(() => order('vec')).toEqual(first);
+    await atCycle(page, 14);
+    expect(await list.textContent()).toBe(text);
+  },
+
   async 'panes: the CPU flow goes to a window of its own, and comes back'(page) {
     await arrange(page);
     await run(page, oneAccumulator);
@@ -974,6 +1035,7 @@ const defects = {
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
   'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane': ['../style.css', '#flow svg { width: 100%; height: 100%;', '#flow svg {'],
   'panes: Waiting and Retire are one instruction wide, and the user can move their borders': ['flow-plan.js', 'side[id] ?? 0', '0'],
+  'panes: the user can move a unit of the CPU flow to another place in its block': ['flow-plan.js', 'order.indexOf(a.u) - order.indexOf(b.u) || ', ''],
   'panes: the CPU flow goes to a window of its own, and comes back': ['render.js', 'drawAway && setFlowCycle(currentFlowModel, cycle)', '{}'],
   'two separate pages have their own folds': ['render.js', ' || !(flowAlone || drawAway)', ''],
   'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],
