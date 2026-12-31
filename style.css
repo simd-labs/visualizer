@@ -304,7 +304,7 @@ input[type="range"] { accent-color: var(--accent); }
 #out { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 /* One column: no pane bar. The class "docked" is there on a wide window, and print has one column. */
 html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { display: none; }
-@media print { #dock-bars, .pane-frame, #layout-toggle, #layout-menu { display: none; } }
+@media print { #dock-bars, .pane-frame, #layout-toggle, #layout-menu, .flow-alone [data-pane]:not(#flow-panel) { display: none; } }
 /* The panes: layout.js sets --x, --y, --w and --h, a place in percent of the dock.
    The defaults hold for the time before the script runs. */
 @media screen { .docked {
@@ -360,6 +360,12 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
   body:is(:has(#out[hidden]), :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))) .cycle-bar { position: absolute; left: 0; right: 0; visibility: hidden; }
   body:has(#out[hidden]) .pane-frame:not(:has(#tab-run-form[aria-selected="true"]))::after { content: 'No result'; display: block; padding: 0.6rem; color: var(--text-secondary); font-size: 0.8rem; }
 } }
+/* the window that the CPU flow has for itself */
+.flow-alone {
+  .header, footer, #empty, #dock-bars, .pane-frame { display: none !important; }
+  &.docked { --bar: 0rem; }
+  body:has(#out[hidden])::before { content: 'No result. Press Run in the first window.'; padding: 1rem; color: var(--text-secondary); }
+}
 .pane-frame, .drop-mark { top: calc(var(--y) * 1%); height: calc(var(--h) * 1% - 5px); }
 .pane-frame { z-index: 1; pointer-events: none; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; }
 .pane-bar { height: var(--bar); display: flex; background: var(--bg-elevated); border-bottom: 1px solid var(--border); }
@@ -422,6 +428,7 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
 .command code { flex: 0 1 auto; min-width: 0; padding: 0.35rem 0.6rem; border-radius: var(--radius); background: var(--code-bg); font: 0.85rem var(--font-mono); overflow-wrap: anywhere; }
 .command .btn { height: 2rem; }
 #cycle-bar { scroll-margin-top: 3rem; } /* the sticky header */
+.cycle-bar[hidden] { display: none; }
 .cycle-bar.is-closed { position: static; }
 .cycle-bar.is-closed > :not(h2) { display: none; }
 .cycle-bar h2 { margin: 0; }

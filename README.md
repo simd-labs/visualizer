@@ -82,7 +82,9 @@ The page starts with the assembly beside one result, and the other results are t
   with larger text in a larger pane. It scrolls only if the text would get smaller than 10 px.
 - Drag a tab to a side of a pane to split it, to the middle to add a tab, or to the edge
   of the window to get the full side. `Escape` stops the drag.
-- `⋯` moves the pane without a drag. The other two buttons maximize and close it.
+- `⋯` moves the pane without a drag. The last two buttons maximize and close it.
+- `↗` on the CPU flow opens it in a window of its own, together with the player. The two
+  windows show the same run and the same cycle. The pane comes back when that window closes.
 - `Panes` opens and closes each pane. The heatmap, the comparison with simdref and the data
   tables start closed. `Reset the layout` brings back the first layout.
 

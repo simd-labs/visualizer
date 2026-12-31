@@ -102,6 +102,7 @@ function showError(e) {
   err.textContent = text;
   err.hidden = false;
   out.hidden = true;
+  drawAway?.(null);
 }
 
 // One label per state, so the button and the "press Run" hint always agree:
@@ -181,16 +182,64 @@ function show(model, json) {
   empty.hidden = true;
   out.hidden = false;
   shownModel = model;
-  // the static texts of index.html
-  for (const e of document.querySelectorAll('.per')) e.textContent = per(model.analysis);
-  for (const e of document.querySelectorAll('.code-word')) e.textContent = codeWord(model.analysis);
+  showWords(model);
   readPalette();
   renderAnswer(model, json);
   // draw after unhiding: the timeline sizes its columns from the box's laid-out width
   renderTimeline(model, document.getElementById('timeline'));
   drawOpen();
+  drawAway?.(model, 0);
   renderTables(model);
   renderSimdref(model, json);
+}
+// the static texts of index.html
+function showWords(model) {
+  for (const e of document.querySelectorAll('.per')) e.textContent = per(model.analysis);
+  for (const e of document.querySelectorAll('.code-word')) e.textContent = codeWord(model.analysis);
+  for (const id of ['chain-key', 'flow-chain-key']) document.getElementById(id).hidden = !model.analysis.limits.some((l) => l.chain?.length);
+}
+
+// The CPU flow in a window of its own is this page at `?flow`: it shows the results of the first window.
+// The player goes there too, and each cycle comes back for the cursor of the timeline.
+let drawAway = null;
+window.flowLink = {
+  open(win, draw) {
+    const move = (to) => {
+      drawAway = to;
+      stopFlow();
+      showFlowPanel();
+    };
+    move(draw);
+    panes.draw();
+    if (!out.hidden) draw(shownModel, +document.getElementById('flow-cycle').value);
+    win.addEventListener('pagehide', () => {
+      move(null);
+      panes.draw();
+    });
+    addEventListener('pagehide', () => win.close());
+  },
+  cycle: (cycle) => drawAway && setFlowCycle(currentFlowModel, cycle),
+  highlightLine,
+  loadSource,
+};
+function firstWindow() {
+  try {
+    return opener.flowLink;
+  } catch {
+    return undefined; // closed, or at another site by now
+  }
+}
+function openAlone() {
+  document.title = 'CPU flow: simd-labs visualizer';
+  firstWindow()?.open(window, (model, cycle) => {
+    shownModel = model;
+    out.hidden = !model;
+    if (!model) return stopFlow();
+    showWords(model);
+    readPalette();
+    drawOpen();
+    setFlowCycle(model, cycle);
+  });
 }
 
 // The kernel on the page and the kept one: { name, cpu, model, analysis, elements }.
@@ -267,7 +316,8 @@ function showFlowPanel() {
   const on = isOpen('flow');
   flowToggle.setAttribute('aria-expanded', String(on));
   cycleBar.classList.toggle('is-closed', !on);
-  flowPanel.hidden = !on;
+  flowPanel.hidden = !on || !!drawAway;
+  cycleBar.hidden = !!drawAway;
 }
 flowToggle.addEventListener('click', () => {
   setOpen('flow', !isOpen('flow'));
@@ -368,7 +418,7 @@ document.addEventListener('dragover', (e) => hasFiles(e) && e.preventDefault());
 document.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  e.dataTransfer.files[0] && loadSource(e.dataTransfer.files[0]);
+  e.dataTransfer.files[0] && (flowAlone ? firstWindow() : flowLink)?.loadSource(e.dataTransfer.files[0]);
 });
 runBtn.addEventListener('click', () => requestAsm());
 document.addEventListener('keydown', (e) => {
@@ -428,7 +478,7 @@ fetch('cpus.json')
     refreshAsmCaption();
   });
 
-initMca({
+if (!flowAlone) initMca({
   onProgress(got, total) {
     const mb = (n) => (n / (1 << 20)).toFixed(1) + ' MB';
     const p = total ? `Loading llvm-mca... ${mb(got)} of ${mb(total)}` : `Loading llvm-mca... ${mb(got)}`;
@@ -529,7 +579,7 @@ const panes = initLayout(() => {
   else if (currentFlowModel) pinCycleBar(currentFlowModel);
   else renderFlow(shownModel);
   repaint();
-});
+}, () => open('?flow', 'simd-labs-flow', 'popup,width=1200,height=800'));
 
 // Theme: the stored choice, else the system setting. The inline script in
 // index.html applies the same rule before first paint.
@@ -562,6 +612,13 @@ themeBtn.addEventListener('click', () => {
   applyTheme(next);
 });
 darkQuery.addEventListener('change', () => storedTheme() || applyTheme(systemTheme()));
+// from another window
+addEventListener('storage', (e) => {
+  if (e.key === THEME_KEY) applyTheme(storedTheme() || systemTheme());
+  if (e.key !== OPEN_KEY || !(flowAlone || drawAway)) return; // two separate pages keep their own folds
+  foldState = JSON.parse(e.newValue) ?? {};
+  if (flowAlone && currentFlowModel) redrawFlow();
+});
 applyTheme(storedTheme() || systemTheme());
 
 function svg(tag, attrs) {
@@ -700,7 +757,6 @@ function renderTimeline(model, host, scroll = [0, 0]) {
 // in the row that makes it and down to the row that uses it.
 function drawChain(model, root, cell, cellH) {
   const chain = model.analysis.limits.find((l) => l.chain)?.chain ?? [];
-  for (const id of ['chain-key', 'flow-chain-key']) document.getElementById(id).hidden = !chain.length;
   const n = model.instructions.length;
   const x = (cycle) => LEFT + cycle * cell;
   const y = (row) => TOP + (row + 0.5) * cellH;
@@ -1396,8 +1452,9 @@ function setFlowCycle(model, cycle, motion = null) {
         : `${block}`;
     g.appendChild(svg('title', {})).textContent = withLabel(model, t.iter, t.instr, state);
     // hover: the token's source line in the editor's gutter
-    g.addEventListener('mouseenter', () => highlightLine(model.lines?.[t.instr]));
-    g.addEventListener('mouseleave', () => highlightLine(null));
+    const link = flowAlone ? firstWindow() : flowLink;
+    g.addEventListener('mouseenter', () => link?.highlightLine(model.lines?.[t.instr]));
+    g.addEventListener('mouseleave', () => link?.highlightLine(null));
     tg.appendChild(g);
     flowSpots.set(t.row, { x, y, g, gapX });
     if (motion) {
@@ -1470,6 +1527,7 @@ function setFlowCycle(model, cycle, motion = null) {
   const host = document.getElementById('flow-list');
   host.textContent = '';
   host.appendChild(ul);
+  if (flowAlone) firstWindow()?.cycle(cycle);
 }
 
 let flowTimer = null;
@@ -1637,3 +1695,5 @@ function renderSimdref(model, json) {
     check.textContent = 'The check of the instruction values is not possible: simdref data unavailable.';
   });
 }
+
+if (flowAlone) openAlone();

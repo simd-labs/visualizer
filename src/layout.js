@@ -49,8 +49,8 @@ export function isLayout(n, ids) {
   return ok(n) && groupsOf(n).flatMap((g) => g.tabs).sort().join() === [...ids].sort().join();
 }
 
-// onMode runs when the window changes between panes and one column
-export function initLayout(onMode) {
+// onMode runs when the window changes between panes and one column, onWindow opens the window of the CPU flow
+export function initLayout(onMode, onWindow) {
   const get = (id) => document.getElementById(id);
   const dock = get('dock');
   const bars = get('dock-bars');
@@ -66,6 +66,7 @@ export function initLayout(onMode) {
   } catch {
     /* nothing kept, or no layout: the panes start in their first places */
   }
+  if (flowAlone) [tree, closed] = [group(1, 'flow-panel'), new Set()];
   function save() {
     try {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tree, closed: [...closed] }));
@@ -212,6 +213,7 @@ export function initLayout(onMode) {
     return el('div', { className: 'pane-frame' }, el('div', { className: 'pane-bar' },
       el('div', { className: 'tabs', role: 'tablist' }, ...tabs),
       ...(full ? [] : [opener, menu]),
+      ...(on === 'flow-panel' ? [button('window', '\u2197', 'New window', onWindow)] : []),
       button('full', full ? '\u2750' : '\u2610', full ? 'Restore' : 'Maximize', () => {
         full = full ? null : on;
         draw();

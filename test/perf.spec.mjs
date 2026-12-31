@@ -642,6 +642,91 @@ Object.assign(tasks, {
     await expect.poll(() => narrow('retire')).toBe(true);
   },
 
+  async 'panes: the CPU flow goes to a window of its own, and comes back'(page) {
+    await arrange(page);
+    await run(page, oneAccumulator);
+    await atCycle(page, 14);
+    const newWindow = async () => (await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'New window: CPU flow' }).click()]))[0];
+    const win = await newWindow();
+    const errors = [];
+    win.on('pageerror', (e) => errors.push(e.message));
+    const list = (p) => p.locator('#flow-list').textContent();
+    await expect(win.locator('#flow-cycle-value')).toContainText('cycle 14 of');
+    await expect(win.locator('.flow-block')).toHaveCount(4);
+    for (const sel of ['.header', 'footer', '#run', '.tab', '#answer']) await expect(win.locator(sel).first(), sel).toBeHidden();
+    for (const sel of ['#flow-play', '.flow-unit >> nth=-1']) await expect(win.locator(sel), sel).toBeInViewport({ ratio: 1 });
+    expect(await win.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+    for (const sel of ['#flow-panel', '#cycle-bar', '#tab-flow-panel']) await expect(page.locator(sel), sel).toBeHidden();
+    // the player is in the new window, and the timeline of the first window follows it
+    await win.locator('#flow-step').click();
+    await expect(page.locator('#flow-cycle-value')).toContainText('cycle 15 of');
+    await expect(page.locator('#timeline .flow-cur')).toHaveCount(1);
+    expect(await list(win)).toBe(await list(page));
+    // a file that the user drops on the new window goes to the first one
+    await win.evaluate((text) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([text], 'run.json'));
+      document.body.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }));
+    }, readFileSync(new URL('./fixtures/skylake.issue.json', import.meta.url), 'utf8'));
+    await expect(page.locator('.flow-unit').first()).toContainText('SKL');
+    await expect.poll(() => list(win)).toBe(await list(page));
+    await run(page, fourAccumulators);
+    await expect(page.locator('.flow-unit').first()).not.toContainText('SKL');
+    await expect.poll(() => list(win)).toBe(await list(page));
+    await page.locator('#theme-toggle').click();
+    await expect(win.locator('html')).toHaveAttribute('data-theme', await page.locator('html').getAttribute('data-theme'));
+    await win.locator('.flow-token').first().hover();
+    await expect(page.locator('.hl')).toHaveCount(1); // its line in the editor
+    // the key and the widths are the same in the two windows
+    expect(await win.locator('#flow-chain-key').getAttribute('hidden')).toBe(await page.locator('#flow-chain-key').getAttribute('hidden'));
+    const width = async () => (await place(win, '.flow-block[data-block="waiting"] > rect')).w;
+    const narrow = await width();
+    await win.locator('[data-size="waiting"]').press('ArrowRight');
+    expect(await width()).toBeGreaterThan(narrow + 10);
+    await page.locator('#layout-toggle').click();
+    await page.locator('#layout-reset').click();
+    await expect.poll(width).toBeCloseTo(narrow, 0);
+    await front(page, '#timeline');
+    await win.reload(); // still the same results, and no change in the first window
+    await expect(win.locator('#flow-cycle-value')).toHaveText(await page.locator('#flow-cycle-value').textContent());
+    await expect(page.locator('#timeline')).toBeVisible();
+    // no window shows an old run beside an error
+    await page.locator('#asm').fill('no instruction');
+    await page.locator('#run').click();
+    await expect(page.locator('#error')).toBeVisible();
+    await expect(win.locator('#flow svg')).toBeHidden();
+    await run(page, oneAccumulator);
+    await expect(win.locator('#flow svg')).toBeVisible();
+    // the pane comes back to its place, and it is in front if the user opened no other tab there
+    await win.close();
+    await front(page, '#flow');
+    const back = async () => {
+      for (const sel of ['#flow-panel svg', '#cycle-bar']) await expect(page.locator(sel).first(), sel).toBeVisible();
+      expect(Object.keys(await inView(page))).toEqual(['run-form', 'flow-panel']); // the reset gave the first layout
+    };
+    await back();
+    await (await newWindow()).close();
+    await back();
+    // a first window that goes away takes the other one with it
+    const last = await newWindow();
+    await expect(last.locator('.flow-block')).toHaveCount(4);
+    await Promise.all([last.waitForEvent('close'), page.reload()]);
+    expect(errors).toEqual([]);
+  },
+
+  async 'two separate pages have their own folds'(page) {
+    const other = await page.context().newPage();
+    await other.goto('/');
+    for (const p of [page, other]) {
+      await p.setViewportSize({ width: 900, height: 800 });
+      await run(p, oneAccumulator);
+    }
+    for (const p of [other, page]) {
+      await p.locator('#heatmap-fold > summary').click();
+      await expect(p.locator('#heatmap rect').first()).toBeVisible();
+    }
+  },
+
   async 'panes: a splitter sets the size of two panes, and the charts follow'(page) {
     await arrange(page);
     await run(page, oneAccumulator);
@@ -887,6 +972,8 @@ const defects = {
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
   'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane': ['../style.css', '#flow svg { width: 100%; height: 100%;', '#flow svg {'],
   'panes: Waiting and Retire are one instruction wide, and the user can move their borders': ['flow-plan.js', 'side[id] ?? 0', '0'],
+  'panes: the CPU flow goes to a window of its own, and comes back': ['render.js', 'drawAway && setFlowCycle(currentFlowModel, cycle)', '{}'],
+  'two separate pages have their own folds': ['render.js', ' || !(flowAlone || drawAway)', ''],
   'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],
   'panes: a tab goes to each side of a pane, into its tabs and to a full side': ['layout.js', "side === 'left' || side === 'above' ? [group", "side === 'left' ? [group"],
   'panes: the menu and the arrow keys do the same without a drag': ['layout.js', 'panes.get(activeOf(n)).before(frame)', 'bars.append(frame)'],

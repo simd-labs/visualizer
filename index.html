@@ -11,8 +11,11 @@
       try { t = localStorage.getItem('simd-labs-theme'); } catch (e) { /* storage blocked */ }
       if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
+      // The window that the CPU flow has for itself, see window.flowLink in src/render.js.
+      window.flowAlone = location.search === '?flow' && !!window.opener;
+      document.documentElement.classList.toggle('flow-alone', window.flowAlone);
       // A wide window shows panes; src/layout.js follows this query.
-      window.dockQuery = matchMedia('(min-width: 1000px) and (min-height: 480px)');
+      window.dockQuery = matchMedia(window.flowAlone ? 'all' : '(min-width: 1000px) and (min-height: 480px)');
       document.documentElement.classList.toggle('docked', window.dockQuery.matches);
     })();
   </script>
