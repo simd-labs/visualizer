@@ -457,8 +457,10 @@ const tasks = {
     await front(page, '#timeline');
     await expect(card).toBeHidden();
     await page.setViewportSize({ width: 990, height: 768 });
-    await page.locator('#flow').evaluate((e) => e.scrollIntoView()); // a new drawing replaces the token
-    await expect(card).toBeVisible();
+    await expect(async () => { // the page changes to one column and draws the token again
+      await token.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await expect(card).toBeVisible({ timeout: 200 });
+    }).toPass();
     await page.locator('footer').scrollIntoViewIfNeeded();
     await expect(card).toBeHidden();
   },
