@@ -438,7 +438,20 @@ const tasks = {
     await page.locator('#flow-step').click();
     await expect(card.locator('p').first()).toHaveText(`W${wait('3 cycles')}`);
     await expect(card).toBeVisible();
-    await atCycle(page, 6);
+    // the card comes beside the last place of the instruction, also when the motion ends late
+    await atCycle(page, 5);
+    await page.locator('#flow-step').click();
+    const [moved, right] = await page.evaluate(async () => {
+      const place = () => { const { x, y } = document.getElementById('flow-card').getBoundingClientRect(); return [x, y]; };
+      const motions = document.querySelector('#flow').getAnimations({ subtree: true });
+      for (const a of motions) a.playbackRate = 0.5;
+      await Promise.all(motions.map((a) => a.finished));
+      await new Promise(requestAnimationFrame);
+      const moved = place();
+      dispatchEvent(new Event('scroll')); // the page measures again
+      return [moved, place()];
+    });
+    expect(moved).toEqual(right);
     expect(await card.locator('p').allTextContents()).toEqual(['Runs on FP5, Memory 2, Load 2, FP0.', 'Done in 11 cycles.', '2:vfmadd231ps:4 waits for ymm0 from it.']);
     // it closes with a second click and with Escape, also under the pointer, with a click beside the instructions and with a new run
     const close = [() => token.click(), () => token.hover().then(() => page.keyboard.press('Escape')), () => page.locator('#flow').click({ position: { x: 3, y: 3 } }), () => run(page, oneAccumulator)];

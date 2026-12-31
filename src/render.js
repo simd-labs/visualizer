@@ -1554,7 +1554,7 @@ function setFlowCycle(model, cycle, motion = null) {
     flowSpots.set(t.row, { x, y, g });
     if (motion) {
       const from = before.get(t.row) ?? { x, y, g: null };
-      g.animate([{ transform: `translate(${from.x - x}px, ${from.y - y}px)`, opacity: from.g ? 1 : 0 }, { transform: 'none', opacity: 1 }], motion);
+      g.animate([{ transform: `translate(${from.x - x}px, ${from.y - y}px)`, opacity: from.g ? 1 : 0 }, { transform: 'none', opacity: 1 }], motion).onfinish = () => t.row === (flowPick.at ?? flowPick.kept) && showCard(); // beside its last place
     }
   }
   // a token that retired, or that goes into a folded block, fades out
@@ -1586,7 +1586,6 @@ function setFlowCycle(model, cycle, motion = null) {
   if (!flowSpots.has(flowPick.kept)) flowPick.kept = null;
   flowPick.at = null;
   showCard();
-  if (motion) setTimeout(showCard, motion.duration); // the instruction is at its place then
   document.getElementById('flow-status').textContent = statusText(model, cycle, tokens);
   // the SVG is aria-hidden; this list is the text equivalent, one line per token
   const ul = document.createElement('ul');
