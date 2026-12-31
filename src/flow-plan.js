@@ -11,19 +11,20 @@ export const kindOf = (unit) => (unit.cluster === 'other' || /div/i.test(unit.na
 const { gap, pad, head, name: nameH, tokH, tg, font, title, small, line: lineH, band: bandH, ug } = FLOW;
 const textW = (s, f) => Math.ceil(s.length * CH * f);
 
-// The boxes of a drawing that is W wide. With `side` = 0 the stages go from top to bottom. If not, they go
-// from left to right, and the blocks beside the units are `side` instructions wide. With `lanes`, a unit has
-// its name on the left of its instructions and no role lines, which needs much less height.
-export function planFlow(units, { pile, byUnit, tokW }, folded, W, side = 0, lanes = false) {
+// The boxes of a drawing that is W wide. Without `side` the stages go from top to bottom, and each block has
+// room for the peak of the run. With `side` they go from left to right: Waiting and Retire are one instruction
+// wide, or have the width `side[id]` of the user, and they show what fits in the height `side.h` of the pane.
+// With `lanes`, a unit has its name on the left of its instructions and no role lines, which needs much less height.
+export function planFlow(units, { pile, byUnit, tokW }, folded, W, side = null, lanes = false) {
   const step = tokW + tg;
   const colsIn = (w) => Math.max(1, Math.floor((w - 2 * pad + tg) / step));
   const stackH = (rows) => rows * tokH + (rows - 1) * tg;
   const box = (id, x, y, w) => {
     const [cols, hides] = [colsIn(w), id !== 'dispatch' && folded(id)];
     const inside = hides ? (side ? lineH : 0) : stackH(Math.ceil(Math.max(pile[id], 1) / cols));
-    return { x, y, w, h: head + inside + pad, cols, folded: hides };
+    return { x, y, w, h: head + inside + pad, cols, folded: hides, shown: pile[id] };
   };
-  const sideW = (id) => Math.max((folded(id) ? 1 : side) * step - tg, textW('99 instructions', small)) + 2 * pad;
+  const sideW = (id) => Math.max(folded(id) ? textW('99 instructions', small) : tokW, markW + textW('Waiting', title), (side[id] ?? 0) - 2 * pad) + 2 * pad;
   const half = (W - gap) / 2;
   const [before, after] = side ? [sideW('waiting'), sideW('retire')] : [half, W];
   const dispatch = box('dispatch', 0, 0, before);
@@ -86,9 +87,19 @@ export function planFlow(units, { pile, byUnit, tokW }, folded, W, side = 0, lan
   const execute = { x: execX, y: execY, w: execW, h: y - ug + pad - execY };
   const retire = side ? box('retire', W - after, 0, after) : box('retire', 0, execY + execute.h + gap, W);
   const blocks = { dispatch, waiting, execute, retire };
-  const H = Math.max(...Object.values(blocks).map((b) => b.y + b.h));
-  // the blocks beside each other end at one line
-  if (side) for (const b of [waiting, execute, retire]) if (!b.folded) b.h = H - b.y;
+  let H = retire.y + retire.h;
+  if (side) {
+    const all = Math.max(waiting.y + waiting.h, H);
+    const least = ['waiting', 'retire'].map((id) => blocks[id].y + (blocks[id].folded ? blocks[id].h : head + pad + stackH(Math.min(3, pile[id]))));
+    H = Math.max(execute.h, ...least, Math.min(side.h, all));
+    // the blocks beside each other end at one line; a last line has the number of the instructions that do not fit
+    for (const [id, b] of Object.entries(blocks)) {
+      if (id === 'dispatch' || b.folded) continue;
+      b.h = H - b.y;
+      const rows = Math.floor((b.h - head - pad + tg) / (tokH + tg));
+      if (pile[id] > rows * b.cols) b.shown = (rows - 1) * b.cols;
+    }
+  }
   // each unit has the width of its text and of an instruction, and each block at the top the width of its heading
   const foldedW = bands.filter((b) => b.folded).map((b) => markW + textW(`${KIND[b.band]}: 99 instructions`, small));
   const wide = execW >= Math.max(...cols.map((c) => c.least), ...foldedW) + 6 * pad && (side || half > Math.max(tokW, textW('Waiting: 99 instructions', title)) + 4 * pad);
@@ -100,17 +111,27 @@ const SMALLEST = 0.85; // and at least 10 px, if this shows all of the drawing
 const BAR = 16; // the width of a scroll bar
 // The plan for a pane of w x h px: the largest text that shows all of the drawing. The units have their roles
 // if that fits at the size of the text in one column. In a pane that is too low for all of the drawing, the
-// text has that size, or less in a narrow pane, and the drawing scrolls.
-export function fitFlow(units, shape, folded, w, h) {
-  const plans = (W, lanes) => [1, 2, 3, 4, 0].map((side) => planFlow(units, shape, folded, W, side, lanes)).filter((p) => p.wide);
-  for (const lanes of [false, true]) {
-    for (let scale = LARGEST; scale >= (lanes ? SMALLEST : 1); scale *= 0.98) {
-      const plan = plans(w / scale - 1, lanes).find((p) => (p.H + 1) * scale <= h); // the view box has half a line width on each side
-      if (plan) return { ...plan, scale };
+// text has that size, or less in a narrow pane, and the drawing scrolls. `sizes` has the widths in px that the
+// user gave to Waiting and Retire. They are cut where the drawing gets another arrangement or a scroll bar.
+export function fitFlow(units, shape, folded, w, h, sizes = {}) {
+  const plans = (W, lanes, sides) => sides.map((side) => planFlow(units, shape, folded, W, side, lanes)).filter((p) => p.wide);
+  const fit = (most) => {
+    for (const lanes of [false, true]) {
+      for (let scale = LARGEST; scale >= (lanes ? SMALLEST : 1); scale *= 0.98) {
+        const side = { h: h / scale - 1, waiting: Math.min(sizes.waiting, most) / scale || 0, retire: Math.min(sizes.retire, most) / scale || 0 };
+        const plan = plans(w / scale - 1, lanes, most ? [side] : [side, null]).find((p) => (p.H + 1) * scale <= h); // the view box has half a line width on each side
+        if (plan) return { ...plan, scale };
+      }
     }
+  };
+  const first = fit(0);
+  for (const part of first?.side && (sizes.waiting > 0 || sizes.retire > 0) ? [0.3, 0.25, 0.2, 0.15, 0.1] : []) {
+    const plan = fit(part * w);
+    if (plan) return plan;
   }
+  if (first) return first;
   const room = Math.max(w - BAR, 0);
   let lowest;
-  for (let W = room - 1; !lowest; W += 20) [lowest] = plans(W, true).sort((a, b) => a.H - b.H);
-  return { ...lowest, scale: Math.min(1, Math.max(SMALLEST, room / (lowest.W + 1))) };
+  for (let W = room - 1; !lowest; W += 20) [lowest] = plans(W, true, [{ h: 0 }, null]).sort((a, b) => a.H - b.H);
+  return { ...lowest, scrolls: true, scale: Math.min(1, Math.max(SMALLEST, room / (lowest.W + 1))) };
 }

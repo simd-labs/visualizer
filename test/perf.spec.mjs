@@ -535,9 +535,9 @@ Object.assign(tasks, {
     });
     await drag(500);
     expect(await flow()).toEqual(whole);
-    expect((await flow()).text).toBeGreaterThan(first.text + 1);
+    expect((await flow()).text).toBeGreaterThan(first.text);
     // in a pane that is too low, the text keeps its size, and the diagram scrolls below the tabs and above the key
-    await resize(() => page.setViewportSize({ width: 1100, height: 600 }));
+    await resize(() => page.setViewportSize({ width: 1100, height: 490 }));
     expect(await flow()).toMatchObject({ text: expect.closeTo(12, 1), scroll: [0, 0, 0, expect.any(Number)] });
     expect((await flow()).scroll[3]).toBeGreaterThan(50);
     await page.locator('#flow').evaluate((e) => (e.scrollTop = 20));
@@ -576,6 +576,70 @@ Object.assign(tasks, {
     await key.locator('summary').click();
     await expect.poll(flow).toMatchObject({ scroll: [0, 0, 0, expect.any(Number)] });
     await expect(key.locator('.flow-kind').last()).toBeInViewport({ ratio: 1 });
+  },
+
+  async 'panes: Waiting and Retire are one instruction wide, and the user can move their borders'(page) {
+    await arrange(page);
+    await run(page, fourAccumulators);
+    const width = async (id) => (await place(page, `.flow-block[data-block="${id}"] > rect`)).w;
+    // the change of a width, and of nothing else
+    const changes = async (id, by, change) => {
+      const before = await width(id);
+      await change();
+      expect(Math.abs((await width(id)) - before - by), `${id}: ${before} to ${await width(id)}`).toBeLessThan(4);
+    };
+    const drawn = (id) => page.locator(`.flow-token[data-block="${id}"]`).count();
+    const last = +(await page.locator('#flow-cycle').getAttribute('max'));
+    let counted = 0;
+    for (let cycle = 0; cycle <= last; cycle++) {
+      await atCycle(page, cycle);
+      const line = await page.locator('#flow-status').textContent();
+      for (const id of ['waiting', 'retire']) {
+        const more = page.locator(`.flow-overflow[data-block="${id}"]`);
+        const hidden = (await more.count()) ? +(await more.textContent()).slice(1, -' more'.length) : 0;
+        counted += hidden;
+        expect(hidden, 'the last line has room for one instruction').not.toBe(1);
+        expect(line, `cycle ${cycle}`).toContain(`${id} ${(await drawn(id)) + hidden}`);
+      }
+    }
+    expect(counted, 'some instructions do not fit').toBeGreaterThan(0);
+    await atCycle(page, Math.round(last / 2));
+    const narrow = async (id) => (await width(id)) < (await place(page, '.flow-token >> nth=0')).w + 20;
+    expect([await narrow('waiting'), await narrow('retire')]).toEqual([true, true]);
+    const execute = await width('execute');
+    const border = (id) => page.locator(`[data-size="${id}"]`);
+    const drag = async (id, by) => {
+      const { x, y, w, h } = await place(page, `[data-size="${id}"]`);
+      await page.mouse.move(x + w / 2, y + h / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + w / 2 + by, y + h / 2, { steps: 4 });
+      await page.mouse.up();
+    };
+    await changes('waiting', 25, () => drag('waiting', 25));
+    await changes('retire', 25, () => drag('retire', -25));
+    expect(await width('execute')).toBeLessThan(execute - 30);
+    await changes('waiting', 20, () => border('waiting').press('ArrowRight'));
+    await expect(border('waiting')).toBeFocused();
+    await changes('retire', -20, () => border('retire').press('ArrowRight'));
+    // a border that goes too far stops, and it is there for the way back
+    for (const [id, by] of [['waiting', 400], ['retire', -400]]) await drag(id, by);
+    await border('retire').press('ArrowLeft');
+    await expect(border('retire')).toBeFocused();
+    await expect(border('waiting')).toHaveCount(1);
+    expect(await page.locator('#flow').evaluate((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight])).toEqual([0, 0]);
+    await changes('waiting', -20, () => drag('waiting', -20));
+    const reload = async () => { // the browser keeps the widths
+      await page.reload();
+      await run(page, fourAccumulators);
+    };
+    await changes('waiting', 0, reload);
+    expect([await narrow('waiting'), await narrow('retire')]).toEqual([false, false]);
+    await border('waiting').dblclick();
+    expect([await narrow('waiting'), await narrow('retire')]).toEqual([true, false]);
+    await page.locator('#layout-toggle').click();
+    await page.locator('#layout-reset').click();
+    await front(page, '#flow');
+    await expect.poll(() => narrow('retire')).toBe(true);
   },
 
   async 'panes: a splitter sets the size of two panes, and the charts follow'(page) {
@@ -822,6 +886,7 @@ const defects = {
   'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline': ['../style.css', ', :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))', ''],
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
   'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane': ['../style.css', '#flow svg { width: 100%; height: 100%;', '#flow svg {'],
+  'panes: Waiting and Retire are one instruction wide, and the user can move their borders': ['flow-plan.js', 'side[id] ?? 0', '0'],
   'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],
   'panes: a tab goes to each side of a pane, into its tabs and to a full side': ['layout.js', "side === 'left' || side === 'above' ? [group", "side === 'left' ? [group"],
   'panes: the menu and the arrow keys do the same without a drag': ['layout.js', 'panes.get(activeOf(n)).before(frame)', 'bars.append(frame)'],

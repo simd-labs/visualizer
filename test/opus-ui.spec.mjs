@@ -68,7 +68,7 @@ for (const cpu of CPUs) {
     const got = await eachCycle(
       page,
       `const tokens = document.querySelectorAll('#flow svg .flow-token[data-block="waiting"]').length;
-       const over = document.querySelector('#flow svg .flow-overflow');
+       const over = document.querySelector('#flow svg .flow-overflow[data-block="waiting"]');
        return tokens + (over ? +over.dataset.n : 0);`
     );
     expect(got.length).toBe(want.length);

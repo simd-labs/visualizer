@@ -974,6 +974,43 @@ function onFlowFold(e) {
 }
 for (const type of ['click', 'keydown']) document.getElementById('flow').addEventListener(type, onFlowFold);
 
+// The user drags the border of Waiting or Retire, or presses an arrow key on it. A double click gives the
+// first width again. The listeners are on the pane, because each step makes a new drawing.
+{
+  const host = document.getElementById('flow');
+  const sizeOf = (e) => e.target.closest('.flow-size')?.dataset.size;
+  const resize = (id, px) => {
+    setOpen(`flow-${id}-width`, px);
+    redrawFlow();
+  };
+  let held = null;
+  host.addEventListener('pointerdown', (e) => {
+    held = e.button ? null : sizeOf(e);
+    if (!held) return;
+    host.setPointerCapture(e.pointerId);
+    host.style.cursor = 'col-resize';
+  });
+  host.addEventListener('lostpointercapture', () => (host.style.cursor = ''));
+  host.addEventListener('pointermove', (e) => {
+    if (!held || !host.hasPointerCapture(e.pointerId)) return;
+    const box = host.firstChild.getBoundingClientRect();
+    resize(held, (held === 'waiting' ? e.clientX - box.left : box.right - e.clientX) - (FLOW.gap / 2) * flowLayout.scale);
+  });
+  host.addEventListener('dblclick', () => held && resize(held, 0));
+  host.addEventListener('keydown', (e) => {
+    const id = sizeOf(e);
+    const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+    if (!id || !step) return;
+    e.preventDefault();
+    resize(id, flowLayout.blocks[id].w * flowLayout.scale + (id === 'waiting' ? step : -step));
+    host.querySelector(`[data-size="${id}"]`).focus();
+  });
+}
+document.getElementById('layout-reset').addEventListener('click', () => {
+  for (const id of ['waiting', 'retire']) setOpen(`flow-${id}-width`, 0);
+  if (currentFlowModel) redrawFlow();
+});
+
 // Mirror of the status text setFlowCycle writes; walking the run with this
 // finds the tallest line #flow-status must hold (see pinCycleBar).
 function statusText(model, cycle, tokens) {
@@ -1115,7 +1152,7 @@ function drawFlowBlocks(model) {
   }
 
   flowLayout = docked()
-    ? fitFlow(model.units, flowShape, folded, host.clientWidth - 2, host.clientHeight) // less the padding
+    ? fitFlow(model.units, flowShape, folded, host.clientWidth - 2, host.clientHeight, { waiting: foldState['flow-waiting-width'], retire: foldState['flow-retire-width'] }) // less the padding
     : planFlow(model.units, flowShape, folded, Math.max(FLOW.W, host.clientWidth - 1)); // 1px under the width: the viewBox is W + 1 wide and must not downscale
   const { W, H, side, scale, blocks, units, bands } = flowLayout;
   const { pad, head, name: nameH, font, title, small, line: lineH, band: bandH } = FLOW;
@@ -1186,6 +1223,13 @@ function drawFlowBlocks(model) {
     }
     art.appendChild(g);
   }
+  for (const [id, x] of side && !flowLayout.scrolls ? [['waiting', execute.x], ['retire', retire.x]] : []) {
+    if (blocks[id].folded) continue;
+    const g = svg('g', { class: 'flow-size', 'data-size': id, role: 'separator', tabindex: 0, 'aria-orientation': 'vertical', 'aria-label': `Width of ${names[id]}`, 'aria-valuenow': Math.round((blocks[id].w / W) * 100) });
+    g.appendChild(svg('rect', { x: x - FLOW.gap, y: 0, width: FLOW.gap, height: H, rx: 3, fill: 'transparent' }));
+    g.appendChild(svg('rect', { class: 'grip', x: x - FLOW.gap / 2 - 1.5, y: dispatch.h + FLOW.gap / 2 - 20, width: 3, height: 40, rx: 1.5 }));
+    heads.appendChild(g);
+  }
   const tg = svg('g', { class: 'flow-tokens' });
   art.appendChild(tg);
   host.appendChild(root);
@@ -1240,21 +1284,29 @@ function setFlowCycle(model, cycle, motion = null) {
   // token slot k in a box of c columns: row-major, left to right, top to bottom
   const slot = (x0, y0, cols, k) => [x0 + (k % cols) * step, y0 + Math.floor(k / cols) * (tokH + tgap)];
   const unitSlot = (u, k) => slot(units[u].x + pad + units[u].c.label, units[u].y + units[u].hdr, units[u].c.cols, k);
-  const tokens = tokenPositionsAt(model, cycle);
+  const tokens = tokenPositionsAt(model, cycle).sort((a, b) => a.row - b.row); // the oldest is the first to retire
   const onUnitCount = {};
   const counts = { dispatch: 0, waiting: 0, execute: 0, retire: 0 };
+  const blockOf = (t) => (t.stage === 'ready' ? 'waiting' : t.stage); // both are not yet issued: one shared area, one count
+  // the number of tokens that a block shows: all, or as many as leave a line for the number of the others
+  const room = {};
+  for (const [id, b] of Object.entries(blocks)) {
+    const n = tokens.filter((t) => blockOf(t) === id).length;
+    room[id] = n > b.shown + b.cols ? b.shown : n;
+  }
+  const more = { waiting: [], retire: [] }; // the others
   let noUnitCount = 0;
   const inFlight = {};
   const hidden = {}; // the number of tokens in each folded block
   for (const t of tokens) {
-    // waiting and ready are both not yet issued: one shared area, one count
-    const block = t.stage === 'ready' ? 'waiting' : t.stage;
+    const block = blockOf(t);
     // Its hold ended but not yet executed: executing latency. Keep it in the
     // execution block on the last unit it used, drawn dashed and dimmed.
     const inLatency = block === 'execute' && t.units.length === 0 && t.lastUnits.length > 0;
     const n = counts[block]++;
     let x, y;
     let fold = null; // the folded block that hides the token
+    let over = false; // no room for the token in its block
     let gapX; // the middle of the gap on the right of its unit or block
     if (block === 'execute') {
       const onUnit = inLatency ? t.lastUnits[0] : t.units[0];
@@ -1280,8 +1332,9 @@ function setFlowCycle(model, cycle, motion = null) {
         ({ x, y } = b);
       } else {
         x = b.x + pad + (n % b.cols) * step;
-        y = b.y + head + Math.floor(n / b.cols) * (tokH + tgap);
+        y = b.y + head + Math.floor(Math.min(n, room[block]) / b.cols) * (tokH + tgap);
         if (side && block === 'waiting') gapX = b.x + b.w + FLOW.gap / 2;
+        over = n >= room[block];
       }
     }
     if (t.units.length > 1) {
@@ -1304,6 +1357,11 @@ function setFlowCycle(model, cycle, motion = null) {
     if (fold) {
       hidden[fold] = (hidden[fold] ?? 0) + 1;
       flowSpots.set(t.row, { x, y, g: null });
+      continue;
+    }
+    if (over) {
+      more[block].push(instanceLabel(model, t.iter, t.instr));
+      flowSpots.set(t.row, { x: blocks[block].x + pad, y, g: null, gapX });
       continue;
     }
     const g = svg('g', {
@@ -1382,15 +1440,14 @@ function setFlowCycle(model, cycle, motion = null) {
     tg.appendChild(g);
     if (motion) dot.animate(path.map(([x, y]) => ({ transform: `translate(${x - x2}px, ${y - y2}px)` })), motion);
   }
-  // The waiting area keeps the size of the run's peak; a peak cycle's extra
-  // tokens show as one +N instead of moving the box.
-  const over = counts.waiting - Math.min(counts.waiting, flowShape.pile.waiting);
-  if (over > 0) {
-    const wb = blocks.waiting;
-    const [ox, oy] = slot(wb.x + pad, wb.y + head, wb.cols, Math.min(counts.waiting, flowShape.pile.waiting));
-    const o = svg('text', { class: 'flow-overflow', 'data-n': over, x: ox, y: oy + tokH - 3, 'font-size': font, 'font-weight': 600, fill: FLOW_COLORS.text });
-    o.textContent = `+${over}`;
-    tg.appendChild(o);
+  for (const [id, labels] of Object.entries(more)) {
+    if (!labels.length) continue;
+    const b = blocks[id];
+    const [ox, oy] = slot(b.x + pad, b.y + head, b.cols, room[id]);
+    const g = svg('g', {});
+    g.appendChild(svg('title', {})).textContent = labels.join('\n');
+    g.appendChild(svg('text', { class: 'flow-overflow', 'data-block': id, 'data-n': labels.length, x: ox, y: oy + tokH - 4, 'font-size': font, 'font-weight': 600, fill: FLOW_COLORS.text })).textContent = `+${labels.length} more`;
+    tg.appendChild(g);
   }
   document.getElementById('flow-status').textContent = statusText(model, cycle, tokens);
   // the SVG is aria-hidden; this list is the text equivalent, one line per token

@@ -102,7 +102,10 @@ from the CPU's scheduling model. Issue events from the
 `-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
 token on its exact busy unit. The layout follows the usual CPU block diagram,
 with one box per execution port between the queues and retire. In a pane the
-diagram takes the order and the size that fit. The key starts closed, and a small
+diagram takes the order and the size that fit. There, the waiting and retire blocks are
+one instruction wide, and `+3 more` is the number of the instructions that do not fit.
+Drag the border of one of these blocks, or press an arrow key on it, to change its width.
+A double click gives the first width again. The key starts closed, and a small
 pane shows the name of each unit without its roles. In one column the stages go from
 top to bottom. A cycle slider with play and step buttons (and a 1 to 30 cycles/s
 speed slider for play) moves

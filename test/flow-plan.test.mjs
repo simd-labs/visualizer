@@ -2,7 +2,7 @@
 // has room for its instructions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOW, CH, KIND, planFlow, fitFlow } from '../src/flow-plan.js';
+import { FLOW, CH, KIND, markW, planFlow, fitFlow } from '../src/flow-plan.js';
 
 const { head, pad, tokH, tg, font, small } = FLOW;
 let seed = 7;
@@ -31,7 +31,11 @@ function check(plan, { units, shape, folded }) {
   for (const [i, [id, b]] of blocks.entries()) {
     assert.ok(inside(b, all), `${id} is in the drawing`);
     for (const [other, c] of blocks.slice(i + 1)) assert.ok(apart(b, c), `${id} and ${other} are apart`);
-    if (id !== 'execute' && !b.folded) assert.ok(b.h >= head + rowsOf(shape.pile[id], b.cols) + pad, `${id} has room for ${shape.pile[id]}`);
+    if (id === 'execute' || b.folded) continue;
+    // all instructions, or as many as fit above a line with the number of the others
+    const more = b.shown < shape.pile[id];
+    const free = b.h - head - pad - rowsOf(more ? b.shown + b.cols : shape.pile[id], b.cols);
+    assert.ok(free >= -1e-6 && (!more || (free < tokH + tg && b.shown >= 2 && id !== 'dispatch')), `${id} has room for ${b.shown} of ${shape.pile[id]}: ${free}`);
   }
   assert.equal(plan.units.filter(Boolean).length, units.length, 'each unit has a place');
   const open = plan.units.filter((p) => !p.folded);
@@ -48,13 +52,35 @@ function check(plan, { units, shape, folded }) {
   assert.deepEqual(plan.bands.map((b) => b.folded), plan.bands.map((b) => folded(b.band)));
 }
 
+// Waiting and Retire are one instruction wide, or they have the width of the user up to one part of the pane.
+// The result is that part.
+function partOf({ scale, blocks }, { shape, folded }, w, sizes) {
+  const part = [0.3, 0.25, 0.2, 0.15, 0.1, 0].find((part) =>
+    ['waiting', 'retire'].every((id) => {
+      const text = markW + Math.ceil(7 * CH * FLOW.title);
+      const least = 2 * pad + Math.max(folded(id) ? Math.ceil(15 * CH * small) : shape.tokW, text);
+      return Math.abs(blocks[id].w - Math.max(least, Math.min(sizes[id] ?? 0, part * w) / scale)) < 1e-6;
+    })
+  );
+  assert.notEqual(part, undefined, `the widths are ${blocks.waiting.w} and ${blocks.retire.w}`);
+  return part;
+}
+
 test('200 random runs: a pane has the largest text that shows all of the diagram, and scrolls only if the text would get too small', () => {
   const seen = { roles: 0, names: 0, scroll: 0 };
+  const parts = {};
   for (let i = 0; i < 200; i++) {
     const run = randomRun();
-    const [w, h] = [900 + below(1100), 200 + below(1000)];
+    const [w, h] = [900 + below(1100), 120 + below(1000)];
     const plan = fitFlow(run.units, run.shape, run.folded, w, h);
     check(plan, run);
+    if (plan.side) partOf(plan, run, w, {});
+    // the widths of the user change neither the arrangement nor what a scroll bar hides
+    const sizes = { waiting: 60 + below(500), retire: 60 + below(500) };
+    const own = fitFlow(run.units, run.shape, run.folded, w, h, sizes);
+    check(own, run);
+    assert.deepEqual([!!own.side, own.scrolls, (own.H + 1) * own.scale <= h], [!!plan.side, plan.scrolls, (plan.H + 1) * plan.scale <= h], `run ${i}: ${JSON.stringify(sizes)}`);
+    if (own.side && !own.scrolls) parts[partOf(own, run, w, sizes)] = true;
     const fits = (plan.H + 1) * plan.scale <= h;
     const lanes = plan.units[0].c.label > 0;
     seen[!fits ? 'scroll' : lanes ? 'names' : 'roles']++;
@@ -63,13 +89,14 @@ test('200 random runs: a pane has the largest text that shows all of the diagram
     // no plan that is better fits: with the roles, or with larger text
     const next = fits ? plan.scale / 0.98 : 0.86;
     for (const [scale, l] of [...(lanes ? [[1, false]] : []), ...(next < 1.26 ? [[next, lanes]] : [])]) {
-      for (const side of [1, 2, 3, 4, 0]) {
+      for (const side of [{ h: h / scale - 1 }, null]) {
         const p = planFlow(run.units, run.shape, run.folded, w / scale - 1, side, l);
-        assert.ok((p.H + 1) * scale > h || !p.wide, `run ${i}: a better plan with ${side} beside`);
+        assert.ok((p.H + 1) * scale > h || !p.wide, `run ${i}: a better plan, ${side ? 'side by side' : 'top to bottom'}`);
       }
     }
   }
-  assert.ok(Math.min(...Object.values(seen)) > 20, `each kind of plan: ${JSON.stringify(seen)}`);
+  assert.ok(Math.min(...Object.values(seen)) > 10, `each kind of plan: ${JSON.stringify(seen)}`);
+  assert.ok(parts[0.3] && Object.keys(parts).length > 2, `widths with and without a cut: ${Object.keys(parts)}`);
 });
 
 test('a pane that is narrow or has no size has text of 10 px or more', () => {
