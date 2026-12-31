@@ -552,14 +552,15 @@ for (const stage of Object.keys(STAGES)) {
 
 // The charts follow the size of their panel when it is stable: a long run takes too long for each step of a drag.
 let sizeTimer = 0;
-const sizeWatch = new ResizeObserver(() => {
+const drawSoon = () => {
   clearTimeout(sizeTimer);
   sizeTimer = setTimeout(() => {
     if (!shownModel || out.hidden || roomNow() === roomDrawn) return;
     if (currentFlowModel) pinCycleBar(currentFlowModel);
     repaint();
   }, 100);
-});
+};
+const sizeWatch = new ResizeObserver(drawSoon);
 for (const id of ['timeline-panel', 'heatmap-panel', 'flow']) sizeWatch.observe(document.getElementById(id));
 
 // Redraw the charts, keeping the current cycle: the theme has other colors, or a pane has another size.
@@ -1111,7 +1112,8 @@ const sizeKey = (id) => `flow-${id}-${SIZES[id]}`;
 document.getElementById('layout-reset').addEventListener('click', () => {
   for (const id in SIZES) setOpen(sizeKey(id), 0);
   setOpen('flow-order', {});
-  if (currentFlowModel) redrawFlow();
+  roomDrawn = ''; // the drawing is out of date also when the size stays
+  drawSoon();
 });
 
 // Mirror of the status text setFlowCycle writes; walking the run with this

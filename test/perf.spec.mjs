@@ -826,6 +826,9 @@ Object.assign(tasks, {
     await expect.poll(orders).not.toEqual(fresh);
     await click('tab-flow-panel');
     await expect.poll(orders).toEqual(fresh);
+    // also when the pane is back at its size before the charts follow
+    await click('layout-reset', 'tab-flow-panel');
+    await expect.poll(orders).toEqual(fresh);
     // the units of the new rows have other widths: a unit that comes under the pointer in this way does not move
     await page.setViewportSize({ width: 800, height: 900 });
     await page.reload();
