@@ -509,14 +509,16 @@ Object.assign(tasks, {
     await run(page, oneAccumulator);
     await atCycle(page, 14);
     // the size of the text, the width that the diagram does not use, and what is out of the pane
-    const flow = () => page.evaluate(() => {
+    // `x`: drag the border of the pane there first, in one step with the measurement, so no new drawing comes between
+    const flow = (x) => page.evaluate((x) => {
+      if (x) [...document.querySelectorAll('.splitter.is-row')].at(-1).dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: x }));
       const [panel, root] = ['#flow-panel', '#flow svg'].map((s) => document.querySelector(s));
       const pane = panel.getBoundingClientRect();
       const out = [...root.querySelectorAll('.flow-block, .flow-unit, .flow-token')].filter((g) => { const r = g.getBoundingClientRect(); return r.x < pane.x || r.y < pane.y || r.right > pane.right || r.bottom > pane.bottom; });
       const scale = root.getScreenCTM().a;
       const box = root.parentNode;
       return { text: 12 * scale, free: Math.floor(Math.abs(root.clientWidth - scale * root.viewBox.baseVal.width)), out: out.length, scroll: [panel, box].flatMap((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]) };
-    });
+    }, x);
     const whole = { text: expect.any(Number), free: 0, out: 0, scroll: [0, 0, 0, 0] };
     const first = await flow();
     expect(first).toEqual(whole);
@@ -529,12 +531,12 @@ Object.assign(tasks, {
     const drag = (x, scrolled = false) => resize(async () => {
       await bar.hover();
       await page.mouse.down();
+      if (!scrolled) expect(await flow(x), 'in the drag').toMatchObject({ out: 0, scroll: [0, 0, 0, 0] });
       await page.mouse.move(x, 400, { steps: 3 });
-      if (!scrolled) expect(await flow(), 'in the drag').toMatchObject({ out: 0, scroll: [0, 0, 0, 0] });
       await page.mouse.up();
     });
     await drag(500);
-    expect(await flow()).toEqual(whole);
+    await expect.poll(flow).toEqual(whole); // a slow drag has more than one new drawing
     expect((await flow()).text).toBeGreaterThan(first.text);
     // in a pane that is too low, the text keeps its size, and the diagram scrolls below the tabs and above the key
     await resize(() => page.setViewportSize({ width: 1100, height: 490 }));
@@ -562,14 +564,14 @@ Object.assign(tasks, {
       expect(await flow(), `${size.width} x ${size.height}`).toEqual(whole);
     }
     await drag(1080);
-    expect(await flow()).toEqual(whole);
+    await expect.poll(flow).toEqual(whole);
     expect((await flow()).text).toBeLessThan(first.text - 1);
     // in a pane that is too narrow, the text stays at 10 px, and the diagram scrolls
     await drag(1450);
-    expect(await flow()).toMatchObject({ text: expect.closeTo(10.2, 1), scroll: [0, 0, expect.any(Number), expect.any(Number)] });
+    await expect.poll(flow).toMatchObject({ text: expect.closeTo(10.2, 1), scroll: [0, 0, expect.any(Number), expect.any(Number)] });
     expect((await flow()).scroll[2]).toBeGreaterThan(50);
     await drag(1080, true);
-    expect(await flow()).toEqual(whole);
+    await expect.poll(flow).toEqual(whole);
     // the key starts closed, and takes its height from the diagram
     const key = page.locator('#flow-legend-fold');
     await expect(key).not.toHaveAttribute('open');
