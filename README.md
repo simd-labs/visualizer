@@ -103,7 +103,8 @@ scheduler-ready, execution-unit and retire blocks, with one box per real unit
 from the CPU's scheduling model. Issue events from the
 `-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
 token on its exact busy unit. The layout follows the usual CPU block diagram,
-with one box per execution port between the queues and retire. In a pane the
+with one box per execution port between the queues and retire. Each kind of unit has
+its color, and a unit that has an instruction has a stronger tint. In a pane the
 diagram takes the order and the size that fit. There, the waiting and retire blocks are
 one instruction wide, and `+3 more` is the number of the instructions that do not fit.
 Drag the border of one of these blocks, or press an arrow key on it, to change its width.

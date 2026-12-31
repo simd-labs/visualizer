@@ -1,6 +1,6 @@
 // The places of the boxes of the CPU flow. All sizes come from the peaks of the run, so no box
 // moves while the user steps.
-export const FLOW = { W: 700, gap: 24, pad: 6, head: 22, name: 18, tokH: 18, tg: 3, font: 12, title: 14, small: 12, line: 13, band: 16, ug: 6 };
+export const FLOW = { W: 700, gap: 24, pad: 6, head: 22, name: 18, tokH: 18, tg: 3, font: 12, title: 14, small: 12, line: 13, band: 18, ug: 6 };
 // unit kinds: the band word for units without a role line, and the legend's words
 export const KIND = { int: 'integer', branch: 'branch', slow: 'slow (divider)', vec: 'FP/vector', mem: 'memory' };
 export const markW = 14; // the space of the mark that folds a block
@@ -43,6 +43,16 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
     const w = Math.min(execW - 4 * pad, inside + 2 * pad);
     return { u, n, kind, lines, label, w, least: lanes ? label + tokW : inside, cols: colsIn(w - label), band: kind === 'vec' || kind === 'mem' ? kind : 'int' };
   });
+  const rowW = (row) => row.reduce((w, c) => w + c.w + ug, -ug);
+  const rowsOf = (list, most) => {
+    const rows = [[]];
+    for (const c of list) {
+      const row = rows.at(-1);
+      if (row.length && (row.length === most || rowW(row) + ug + c.w > execW - 4 * pad)) rows.push([c]);
+      else row.push(c);
+    }
+    return rows;
+  };
   const rank = { int: 0, vec: 0, mem: 0, branch: 1, slow: 2 };
   const foot = lanes ? 2 : pad;
   const places = [];
@@ -60,27 +70,32 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
       y += ug;
       continue;
     }
-    let row = [];
-    const flush = () => {
-      if (!row.length) return;
-      const hdr = lanes ? foot : nameH + Math.max(...row.map((c) => c.lines.length)) * lineH;
-      const rows = Math.max(...row.map((c) => Math.ceil((byUnit.get(c.u) || 1) / c.cols)));
-      let x = execX + 2 * pad;
-      for (const c of row) {
-        // the row shares its header line, each box fits its own pile over the run
-        places[c.u] = { x, y, w: c.w, h: hdr + stackH(Math.ceil((byUnit.get(c.u) || 1) / c.cols)) + foot, hdr, c };
-        x += c.w + ug;
-      }
-      y += hdr + stackH(rows) + foot + (lanes ? tg : ug);
-      row = [];
-    };
+    // as few rows as possible, each with about the same number of units; the first slow unit starts a new row
+    const parts = [];
     for (const c of list) {
-      const used = row.reduce((s, r) => s + r.w + ug, 2 * pad);
-      // a full row, or the first slow unit, starts a new row
-      if (row.length && (used + c.w > execW - 2 * pad || (c.kind === 'slow' && row.at(-1).kind !== 'slow'))) flush();
-      row.push(c);
+      if (parts.length && (c.kind !== 'slow' || parts.at(-1).at(-1).kind === 'slow')) parts.at(-1).push(c);
+      else parts.push([c]);
     }
-    flush();
+    for (const part of parts) {
+      const full = rowsOf(part, part.length);
+      const even = rowsOf(part, Math.ceil(part.length / full.length));
+      for (const row of even.length > full.length ? full : even) {
+        // the units of a row fill its width and have one height, with room for the largest pile over the run
+        const free = (execW - 4 * pad - rowW(row)) / row.length;
+        for (const c of row) {
+          c.w += free;
+          c.cols = colsIn(c.w - c.label);
+        }
+        const hdr = lanes ? foot : nameH + Math.max(...row.map((c) => c.lines.length)) * lineH;
+        const h = hdr + stackH(Math.max(...row.map((c) => Math.ceil((byUnit.get(c.u) || 1) / c.cols)))) + foot;
+        let x = execX + 2 * pad;
+        for (const c of row) {
+          places[c.u] = { x, y, w: c.w, h, hdr, c };
+          x += c.w + ug;
+        }
+        y += h + (lanes ? tg : ug);
+      }
+    }
   }
   // tokens executing on no unit (no resource use) wait in a strip under the ports
   const noUnit = { x: execX + pad, y, cols: colsIn(execW) };

@@ -54,7 +54,15 @@ function check(plan, { units, shape, folded }) {
   for (const { units: list, folded } of plan.bands) {
     if (shape.order) assert.deepEqual(list, shape.order.filter((u) => list.includes(u)), 'the units have the order of the user');
     const at = list.map((u) => plan.units[u]);
-    if (!folded) for (const [i, p] of at.slice(1).entries()) assert.ok(p.y > at[i].y || (p.y === at[i].y && p.x > at[i].x), 'line by line');
+    if (folded) continue;
+    for (const [i, p] of at.slice(1).entries()) assert.ok(p.y > at[i].y || (p.y === at[i].y && p.x > at[i].x), 'line by line');
+    // the units of a row have one height and fill the width of the block
+    const rows = Object.values(Object.groupBy(at, (p) => p.y));
+    for (const row of rows) {
+      assert.equal(new Set(row.map((p) => p.h)).size, 1, 'one height');
+      const free = plan.blocks.execute.w - 4 * pad - (row.at(-1).x + row.at(-1).w - row[0].x);
+      assert.ok(Math.abs(free) < 1e-6, `a row leaves ${free}`);
+    }
   }
 }
 
@@ -103,6 +111,15 @@ test('200 random runs: a pane has the largest text that shows all of the diagram
   }
   assert.ok(Math.min(...Object.values(seen)) > 10, `each kind of plan: ${JSON.stringify(seen)}`);
   assert.ok(parts[0.3] && Object.keys(parts).length > 2, `widths with and without a cut: ${Object.keys(parts)}`);
+});
+
+test('the rows of a block have about the same number of units, and the first divider starts a new row', () => {
+  const unit = (name) => ({ name, role: null, cluster: 'int', port: null });
+  const names = [...Array.from({ length: 7 }, (_, i) => `ALU${i}`), 'Divider 0', 'Divider 1'];
+  const shape = { pile: { dispatch: 1, waiting: 1, execute: 1, retire: 1, noUnit: 0 }, byUnit: new Map(), tokW: 90 };
+  const plan = planFlow(names.map(unit), shape, () => false, 700); // six of these units fit in a row
+  const rows = Object.values(Object.groupBy(plan.units, (p) => p.y)).map((row) => row.length);
+  assert.deepEqual(rows, [4, 3, 2]);
 });
 
 test('a pane that is narrow or has no size has text of 10 px or more', () => {

@@ -545,16 +545,24 @@ Object.assign(tasks, {
     await page.locator('#flow').evaluate((e) => (e.scrollTop = 20));
     await page.locator('#theme-toggle').click();
     expect(await page.locator('#flow').evaluate((e) => e.scrollTop), 'a new drawing keeps the place').toBe(20);
-    // the results go between two rows of units, not across an instruction
+    // the results go between two rows of units, not across an instruction or a heading
     let results = 0;
     for (let cycle = 5; cycle < 30; cycle++) {
       await atCycle(page, cycle);
       const [all, crossing] = await page.evaluate(() => {
         const tokens = [...document.querySelectorAll('.flow-token rect')].map((r) => r.getBBox());
+        const words = [...document.querySelectorAll('.flow-band')].map((t) => t.getBBox());
         const lines = [...document.querySelectorAll('.flow-line')].map((l) => [...l.points].slice(1, 3));
-        return [lines, lines.filter(([a, b]) => tokens.some((t) => a.y > t.y && a.y < t.y + t.height && Math.max(a.x, b.x) > t.x && Math.min(a.x, b.x) < t.x + t.width))].map((l) => l.length);
+        return [lines, lines.filter(([a, b]) => [...tokens, ...words].some((t) => a.y > t.y && a.y < t.y + t.height && Math.max(a.x, b.x) > t.x && Math.min(a.x, b.x) < t.x + t.width))].map((l) => l.length);
       });
       results += all;
+      // the stronger tint shows the units that have an instruction
+      const wrong = await page.locator('.flow-unit').evaluateAll((units) => {
+        const drawn = [...document.querySelectorAll('.flow-token > rect, .flow-marker > rect')].map((r) => r.getBoundingClientRect());
+        const has = (u) => drawn.some((t) => t.x > u.x && t.right < u.right && t.y > u.y && t.bottom < u.bottom);
+        return units.filter((g) => g.classList.contains('is-on') !== has(g.firstChild.getBoundingClientRect())).map((g) => g.textContent);
+      });
+      expect(wrong, `cycle ${cycle}`).toEqual([]);
       expect(crossing, `cycle ${cycle}`).toBe(0);
       await expect(page.locator('.flow-token ~ .flow-line'), 'a line goes behind the instructions').toHaveCount(0);
     }
@@ -703,6 +711,24 @@ Object.assign(tasks, {
     await expect.poll(() => order('vec')).toEqual(first);
     await atCycle(page, 14);
     expect(await list.textContent()).toBe(text);
+    // the units of the new rows have other widths: a unit that comes under the pointer in this way does not move
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.reload();
+    await run(page, fourAccumulators);
+    await unit('Memory 1').scrollIntoViewIfNeeded();
+    const [a, b] = [await unit('AGU0').boundingBox(), await unit('Memory 1').boundingBox()];
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(a.x + 10, a.y + 8);
+    await page.mouse.down();
+    const before = await order('mem');
+    await page.mouse.move(x, y);
+    const after = await order('mem');
+    expect(after).not.toEqual(before);
+    for (const by of [1, 2, 1, 0]) {
+      await page.mouse.move(x + by, y);
+      expect(await order('mem'), `${by} px beside`).toEqual(after);
+    }
+    await page.mouse.up();
   },
 
   async 'panes: the CPU flow goes to a window of its own, and comes back'(page) {

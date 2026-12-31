@@ -1036,6 +1036,11 @@ const contrast = (a, b) => {
   const [hi, lo] = [lumOf(a), lumOf(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
+// the color of `b` drawn on `a` with the opacity `o`
+const mix = (a, b, o) => {
+  const [p, q] = [a, b].map((c) => c.match(/[\d.]+/g).map(Number));
+  return `rgb(${[0, 1, 2].map((i) => p[i] * (1 - o) + q[i] * o).join(', ')})`;
+};
 const DARK_BG = 'rgb(11, 18, 32)';
 const LIGHT_BG = 'rgb(246, 247, 251)';
 const bodyBg = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -1127,7 +1132,7 @@ test('both themes: every stage pair is >= 3:1, or is told apart by its fill patt
   expect(errors).toEqual([]);
 });
 
-test('dark mode: rendered flow element colors meet their contrast ratios', async ({ page }) => {
+for (const theme of ['light', 'dark']) test(`${theme} mode: rendered flow element colors meet their contrast ratios`, async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.emulateMedia({ colorScheme: 'light' });
@@ -1135,8 +1140,8 @@ test('dark mode: rendered flow element colors meet their contrast ratios', async
   await page.locator('#example').click();
   await expect(page.locator('#flow svg')).toHaveCount(1, { timeout: 60000 });
   // switch after rendering: the charts must redraw in the dark palette
-  await page.locator('#theme-toggle').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  if (theme === 'dark') await page.locator('#theme-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   await page.locator('#flow-cycle').fill('1');
   await page.locator('#flow-cycle').dispatchEvent('input');
 
@@ -1158,17 +1163,25 @@ test('dark mode: rendered flow element colors meet their contrast ratios', async
       panel,
       stage,
       axis: cs(document.querySelector('#timeline svg text.axis')).fill,
-      unitFill: cs(unit.querySelector('rect')).fill,
-      unitEdge: cs(unit.querySelector('rect')).stroke,
+      units: [...document.querySelectorAll('#flow svg .flow-unit')].map((g) => ({
+        kind: g.dataset.kind,
+        on: g.classList.contains('is-on'),
+        color: cs(g.querySelector('rect')).fill,
+        tint: +cs(g.querySelector('rect')).fillOpacity,
+        line: +document.querySelector(`#flow-${g.dataset.kind} path`).getAttribute('stroke-opacity'),
+        role: cs(g.querySelector('.role')).fill,
+      })),
       unitText: cs(unit.querySelector('text')).fill,
       blockFill: cs(block).fill,
       blockText: cs(document.querySelector('#flow svg .flow-block text')).fill,
       flowPanel,
       tokenFill: cs(token).fill,
+      tokenEdge: cs(token).stroke,
+      line: cs(document.querySelector('#flow svg marker path')).fill, // the results and the buses
       tokenText: cs(token.nextElementSibling).fill,
     };
   });
-  expect(c.panel).toBe('rgb(19, 28, 48)'); // the dark --surface, so this is really dark mode
+  expect(c.panel).toBe(theme === 'dark' ? 'rgb(19, 28, 48)' : 'rgb(255, 255, 255)'); // the --surface of the theme
   const order = ['wait', 'exec', 'done'];
   for (const [k, s] of order.entries()) {
     expect(c.stage[s], `${s} rendered`).toBeTruthy();
@@ -1176,11 +1189,24 @@ test('dark mode: rendered flow element colors meet their contrast ratios', async
     if (k > 0) expect(contrast(c.stage[order[k - 1]], c.stage[s]), `${order[k - 1]} next to ${s}`).toBeGreaterThanOrEqual(3);
   }
   expect(contrast(c.axis, c.panel), 'cycle labels').toBeGreaterThanOrEqual(4.5);
-  expect(contrast(c.unitText, c.unitFill), 'unit name').toBeGreaterThanOrEqual(4.5);
+  // a unit has a tint of its color on the color of the block, and a texture of thin lines
+  const strong = Math.max(...c.units.map((u) => u.tint));
+  expect(c.units.filter((u) => u.on).map((u) => u.tint)).toContain(strong);
+  expect(new Set(c.units.map((u) => u.tint)).size, 'a unit with an instruction has another tint').toBe(2);
+  expect(new Set(c.units.map((u) => u.kind)).size).toBeGreaterThan(3);
+  for (const u of c.units) {
+    const tint = mix(c.blockFill, u.color, strong);
+    const line = mix(tint, u.color, u.line);
+    expect(contrast(c.unitText, line), `${u.kind}: unit name`).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(u.role, line), `${u.kind}: role`).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(u.color, tint), `${u.kind}: outline`).toBeGreaterThanOrEqual(3);
+    expect(contrast(u.color, c.blockFill), `${u.kind}: outline on its block`).toBeGreaterThanOrEqual(3);
+    expect(contrast(c.tokenFill, tint), `${u.kind}: token`).toBeGreaterThanOrEqual(3);
+    expect(contrast(c.tokenEdge, line), `${u.kind}: token outline`).toBeGreaterThanOrEqual(3);
+    expect(contrast(mix(tint, c.tokenEdge, 0.6), tint), `${u.kind}: outline of a token that waits for its latency`).toBeGreaterThanOrEqual(3);
+    expect(contrast(c.line, tint), `${u.kind}: result line`).toBeGreaterThanOrEqual(3);
+  }
   expect(contrast(c.blockText, c.blockFill), 'block name').toBeGreaterThanOrEqual(4.5);
-  expect(contrast(c.unitEdge, c.unitFill), 'unit outline').toBeGreaterThanOrEqual(3);
-  expect(contrast(c.unitEdge, c.blockFill), 'unit outline on its block').toBeGreaterThanOrEqual(3);
-  expect(contrast(c.tokenFill, c.unitFill), 'token on a unit').toBeGreaterThanOrEqual(3);
   expect(contrast(c.tokenFill, c.blockFill), 'token on a block').toBeGreaterThanOrEqual(3);
   expect(contrast(c.tokenText, c.tokenFill), 'token label').toBeGreaterThanOrEqual(4.5);
   expect(errors).toEqual([]);
@@ -1586,7 +1612,7 @@ test('(e) a change to a CPU of the same architecture keeps the example, which ru
   await runAndExpectCharts(page);
 });
 
-// Each queue and unit box fits its own largest token pile over the run: the
+// Each queue and each row of units fits its largest token pile over the run: the
 // lowest token it ever holds ends one pad (6) above its bottom edge.
 for (const cpu of ['znver4', 'neoverse-v2']) {
   test(`${cpu}: flow boxes shrink to their content`, async ({ page }) => {
@@ -1601,10 +1627,15 @@ for (const cpu of ['znver4', 'neoverse-v2']) {
         const r = el.getBoundingClientRect();
         return { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top, bottom: r.bottom - o.top, height: r.height };
       };
+      const rows = Object.values(Object.groupBy(root.querySelectorAll('.flow-unit > rect'), (r) => Math.round(r.getBoundingClientRect().top)));
       const boxes = [
         ...[...root.querySelectorAll('.flow-block')].filter((g) => g.dataset.block !== 'execute').map((g) => [g.dataset.block, g.querySelector('rect')]),
-        ...[...root.querySelectorAll('.flow-unit')].map((g) => [g.querySelector('text').textContent, g.querySelector('rect')]),
       ].map(([name, r]) => ({ name, b: rel(r), low: null }));
+      for (const row of rows) {
+        const all = row.map(rel);
+        const b = { ...all[0], left: Math.min(...all.map((r) => r.left)), right: Math.max(...all.map((r) => r.right)) };
+        boxes.push({ name: row.map((r) => r.parentNode.querySelector('text').textContent).join(' '), b, low: null });
+      }
       const s = document.getElementById('flow-cycle');
       for (let c = 0; c <= +s.max; c++) {
         s.value = c;

@@ -536,6 +536,8 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 /* the headings shrink to inline so the head sits on one line; the legend stays a floated block */
 .flow-fold { cursor: pointer; }
 .flow-unit { cursor: grab; user-select: none; }
+.flow-unit > rect { fill-opacity: 0.08; }
+.flow-unit.is-on > rect { fill-opacity: 0.17; } /* the unit has an instruction in this cycle; a stronger tint makes its text hard to read */
 .flow-unit.is-held rect { stroke-width: 3; }
 .flow-place { pointer-events: none; }
 .flow-size { cursor: col-resize; touch-action: none; user-select: none; }

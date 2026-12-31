@@ -50,7 +50,7 @@ for (const cpu of CPUs) {
        const parts = [svg, ...svg.querySelectorAll('*')].filter((el) => !el.closest('.flow-tokens') && !(el instanceof SVGDefsElement || el.closest('defs')));
        let panel = document.getElementById('flow').closest('.panel');
        for (let p = panel; p; p = p.nextElementSibling) parts.push(p);
-       return parts.map((el) => (el.getAttribute('class') || el.tagName) + '@' + box(el));`
+       return parts.map((el) => (el.classList[0] || el.tagName) + '@' + box(el));`
     );
     expect(records.length).toBeGreaterThan(10);
     expect(records[0].length).toBeGreaterThan(20);

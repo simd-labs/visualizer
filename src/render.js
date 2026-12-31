@@ -1081,6 +1081,7 @@ for (const type of ['click', 'keydown']) document.getElementById('flow').addEven
     if (!now || now === unit || !blockOf(unit).includes(+now)) return;
     move(unit, now);
     mark(unit);
+    over = unitAt(e); // the move can bring another unit there
   });
   host.addEventListener('dblclick', () => held && resize(held, 0));
   host.addEventListener('keydown', (e) => {
@@ -1249,7 +1250,7 @@ function drawFlowBlocks(model) {
     ? fitFlow(model.units, flowShape, folded, host.clientWidth - 2, host.clientHeight, { waiting: foldState['flow-waiting-width'], retire: foldState['flow-retire-width'] }) // less the padding
     : planFlow(model.units, flowShape, folded, Math.max(FLOW.W, host.clientWidth - 1)); // 1px under the width: the viewBox is W + 1 wide and must not downscale
   const { W, H, side, scale, blocks, units, bands } = flowLayout;
-  const { pad, head, name: nameH, font, title, small, line: lineH, band: bandH } = FLOW;
+  const { pad, head, name: nameH, tokH, tg: tgap, font, title, small, line: lineH, band: bandH } = FLOW;
   const root = svg('svg', { width: W + 1, height: H + 1, viewBox: `-0.5 -0.5 ${W + 1} ${H + 1}`, preserveAspectRatio: 'xMidYMin' });
   const [width, height] = [(W + 1) * scale, (H + 1) * scale];
   if (scale && (width > host.clientWidth || height > host.clientHeight)) Object.assign(root.style, { minWidth: `${width}px`, minHeight: `${height}px` }); // the pane scrolls
@@ -1265,12 +1266,26 @@ function drawFlowBlocks(model) {
     heads.appendChild(g);
   };
   const defs = svg('defs', {});
-  const marker = svg('marker', { id: 'flow-arrow', viewBox: '0 0 8 8', refX: 8, refY: 4, markerWidth: 8, markerHeight: 8, orient: 'auto' });
-  marker.appendChild(svg('path', { d: 'M0,0 L8,4 L0,8 z', fill: FLOW_COLORS.edge }));
+  const marker = svg('marker', { id: 'flow-arrow', viewBox: '0 0 8 22', refX: 0, refY: 11, markerWidth: 8, markerHeight: 22, markerUnits: 'userSpaceOnUse', orient: 'auto' });
+  marker.appendChild(svg('path', { d: 'M0,0 L8,11 L0,22 z', fill: FLOW_COLORS.edge }));
   defs.appendChild(marker);
+  // the floor plan of a chip: the textures of the units, and the rows of the queues
+  const texture = (id, width, height, d, color = FLOW_COLORS[id], opacity = 0.1) => {
+    const p = svg('pattern', { id: `flow-${id}`, width, height, patternUnits: 'userSpaceOnUse' });
+    p.appendChild(svg('path', { d, fill: 'none', stroke: color, 'stroke-opacity': opacity }));
+    defs.appendChild(p);
+  };
+  texture('rows', 24, tokH + tgap, `M0,${tokH + tgap / 2} H24`, FLOW_COLORS.edge, 0.28);
+  for (const kind of ['int', 'branch', 'slow']) texture(kind, 6, 6, 'M3,0 V6');
+  texture('vec', 8, 8, 'M0,8 L8,0 M0,0 L8,8');
+  texture('mem', 9, 6, 'M0,.5 H9 M.5,0 V6');
   art.appendChild(defs);
-  const arrow = (x1, y1, x2, y2) =>
-    art.appendChild(svg('line', { x1, y1, x2, y2, stroke: FLOW_COLORS.edge, 'stroke-width': 1.5, 'marker-end': 'url(#flow-arrow)' }));
+  art.appendChild(svg('rect', { width: W, height: H, rx: 6, fill: FLOW_COLORS.block, stroke: FLOW_COLORS.edge }));
+  // a bus of three lines; the head is at the end of the last one, in the middle
+  const arrow = (x1, y1, x2, y2) => {
+    const d = [-6, 6, 0].map((o) => (x1 === x2 ? `M${x1 + o},${y1} V${y2 - 8}` : `M${x1},${y1 + o} H${x2 - 8}`)).join(' ');
+    art.appendChild(svg('path', { d, fill: 'none', stroke: FLOW_COLORS.edge, 'stroke-width': 2, 'marker-end': 'url(#flow-arrow)' }));
+  };
   const { dispatch, waiting, execute, retire } = blocks;
   for (const [a, b, by] of [[dispatch, execute, dispatch], [waiting, execute, waiting], [execute, retire, retire]]) {
     if (side) arrow(a.x + a.w + 2, by.y + by.h / 2, b.x - 2, by.y + by.h / 2);
@@ -1281,8 +1296,9 @@ function drawFlowBlocks(model) {
   for (const cls of ['dispatch', 'waiting', 'execute', 'retire']) {
     const b = blocks[cls];
     const g = svg('g', { class: 'flow-block', 'data-block': cls });
-    g.appendChild(svg('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 4, fill: FLOW_COLORS.block, stroke: FLOW_COLORS.edge }));
+    g.appendChild(svg('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 3, fill: FLOW_COLORS.surface, stroke: FLOW_COLORS.edge }));
     const folds = cls === 'waiting' || cls === 'retire';
+    if (folds && !b.folded) g.appendChild(svg('path', { d: `M0,0 H${b.w} V${b.h - head} H0 z`, transform: `translate(${b.x},${b.y + head})`, fill: 'url(#flow-rows)' }));
     const heading = scale && cls === 'waiting' ? 'Waiting' : names[cls];
     const t = svg('text', { x: b.x + pad + (folds ? markW : 0), y: b.y + 17, 'font-size': title, 'font-weight': 600 });
     t.textContent = heading;
@@ -1293,19 +1309,20 @@ function drawFlowBlocks(model) {
     }
     if (cls === 'execute') {
       for (const bd of bands) {
-        const t = svg('text', { class: 'flow-band', x: execute.x + 2 * pad + markW, y: bd.y + 13, 'font-size': small, 'font-weight': 600, fill: FLOW_COLORS[bd.band] });
+        const t = svg('text', { class: 'flow-band', x: execute.x + 2 * pad + markW, y: bd.y + 10, 'font-size': small, 'font-weight': 600, fill: FLOW_COLORS[bd.band] });
         t.textContent = KIND[bd.band];
         g.appendChild(t);
-        mark(bd.band, KIND[bd.band], execute.x + 2 * pad - 2, bd.y, execute.w - 4 * pad, bandH);
+        mark(bd.band, KIND[bd.band], execute.x + 2 * pad - 2, bd.y - 2, execute.w - 4 * pad, bandH);
         if (bd.folded) Object.assign(t.dataset, { count: bd.band, name: KIND[bd.band] });
       }
       model.resources.forEach((name, u) => {
         const { x, y: uy, w, h, c } = units[u];
         if (units[u].folded) return;
         const ugr = svg('g', { class: 'flow-unit', 'data-unit': u, 'data-kind': c.kind, transform: `translate(${x},${uy})` });
-        const rect = { width: w, height: h, rx: 3, fill: FLOW_COLORS.surface, stroke: FLOW_COLORS[c.kind], 'stroke-width': 1.5 };
+        const rect = { width: w, height: h, rx: 3, fill: FLOW_COLORS[c.kind], stroke: FLOW_COLORS[c.kind], 'stroke-width': 1.2 };
         if (c.kind === 'slow') rect['stroke-dasharray'] = '4 3';
         ugr.appendChild(svg('rect', rect));
+        ugr.appendChild(svg('path', { d: `M0,0 H${w} V${h} H0 z`, fill: `url(#flow-${c.kind})` }));
         ugr.appendChild(svg('text', { x: pad, y: 15, 'font-size': font, 'font-weight': 600 })).textContent = c.n.name;
         c.lines.forEach((l, i) => {
           ugr.appendChild(svg('text', { class: 'role', x: pad, y: nameH + i * lineH + 9, 'font-size': small, fill: FLOW_COLORS.muted })).textContent = l;
@@ -1519,6 +1536,7 @@ function setFlowCycle(model, cycle, motion = null) {
     tg.appendChild(from.g);
     from.g.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.x - from.x}px, ${to.y - from.y}px)`, opacity: 0 }], motion).onfinish = () => from.g.remove();
   }
+  for (const g of document.querySelectorAll('#flow .flow-unit')) g.classList.toggle('is-on', g.dataset.unit in onUnitCount);
   for (const t of document.querySelectorAll('#flow [data-count]')) {
     const second = side && blocks[t.dataset.count]; // a narrow block has the number in a second line
     const n = svg('tspan', second ? { x: second.x + pad, dy: FLOW.line + 2, 'font-size': FLOW.small, 'font-weight': 400 } : {});
@@ -1530,9 +1548,9 @@ function setFlowCycle(model, cycle, motion = null) {
   const chain = model.analysis.limits.find((l) => l.chain)?.chain ?? [];
   for (const [k, r] of model.results[cycle].entries()) {
     if (r.unit === undefined) continue; // an instruction without a unit, such as an eliminated move
-    const { x: ux, y: uy, w, c } = units[r.unit];
+    const { x: ux, y: uy, w } = units[r.unit];
     const to = flowSpots.get(r.to);
-    const lane = uy - (c.label ? 1.5 + 1.5 * (k % 3) : 3 + 3 * (k % 4)); // units with the name on the left have less space between two rows
+    const lane = uy - 1.5 - 1.5 * (k % 3); // below the heading of the units
     const x1 = ux + w - 8;
     const [x2, y2] = to.gapX ? [to.x + tokW, to.y + tokH / 2] : [to.x + tokW - 8, uy > to.y ? to.y + tokH : to.y];
     const path = [[x1, uy], [x1, lane], ...(to.gapX ? [[to.gapX, lane], [to.gapX, y2]] : [[x2, lane]]), [x2, y2]];
