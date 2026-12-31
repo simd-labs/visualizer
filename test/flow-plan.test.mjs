@@ -80,9 +80,30 @@ function partOf({ scale, blocks }, { shape, folded }, w, sizes) {
   return part;
 }
 
+// In a pane without a scroll bar the blocks of units fill the height. A block that is not the last open one has the
+// height of the user, if that is enough for its instructions and if the pane has room for it. Gives the number of
+// the blocks with that height and the number of the cut ones.
+function heightsOf({ scale, blocks, bands, H }, { shape, folded }, h, sizes) {
+  assert.ok(Math.abs((H + 1) * scale - h) < 1e-3, 'the drawing fills the pane');
+  const open = bands.filter((b) => !b.folded);
+  const end = blocks.execute.y + blocks.execute.h;
+  assert.ok(Math.abs(end - H) < 1e-6);
+  if (open.at(-1) === bands.at(-1) && open.length && !shape.pile.noUnit) assert.ok(end - open.at(-1).y - open.at(-1).h < pad + 1e-6, 'no empty space below the units');
+  const seen = { own: 0, cut: 0 };
+  const count = (got, want, least) => (Math.abs(got - Math.max(want, least)) < 1e-6 ? want > least && seen.own++ : (assert.ok(got < want && scale < 1.02, `${got} for ${want} at ${scale}`), seen.cut++));
+  const natural = (b) => b.h - b.rows * b.more;
+  for (const b of open.slice(0, -1)) if (sizes[b.band]) count(b.h, sizes[b.band] / scale, natural(b));
+  const { dispatch, waiting } = blocks;
+  const room = H - FLOW.gap - (folded('waiting') ? waiting.h : head + pad + rowsOf(Math.min(3, shape.pile.waiting), 1));
+  const text = head + pad + rowsOf(shape.pile.dispatch, dispatch.cols);
+  if (sizes.dispatch) assert.ok(Math.abs(dispatch.h - Math.max(text, Math.min(sizes.dispatch / scale, room))) < 1e-3, `dispatch ${dispatch.h}`);
+  return seen;
+}
+
 test('200 random runs: a pane has the largest text that shows all of the diagram, and scrolls only if the text would get too small', () => {
   const seen = { roles: 0, names: 0, scroll: 0 };
   const parts = {};
+  const tall = { own: 0, cut: 0 };
   for (let i = 0; i < 200; i++) {
     const run = randomRun();
     const [w, h] = [900 + below(1100), 120 + below(1000)];
@@ -95,6 +116,16 @@ test('200 random runs: a pane has the largest text that shows all of the diagram
     check(own, run);
     assert.deepEqual([!!own.side, own.scrolls, (own.H + 1) * own.scale <= h], [!!plan.side, plan.scrolls, (plan.H + 1) * plan.scale <= h], `run ${i}: ${JSON.stringify(sizes)}`);
     if (own.side && !own.scrolls) parts[partOf(own, run, w, sizes)] = true;
+    // and the heights of the user do not change them either
+    const heights = { dispatch: below(400), int: below(400), vec: below(400) };
+    const high = fitFlow(run.units, run.shape, run.folded, w, h, heights);
+    check(high, run);
+    assert.deepEqual([!!high.side, high.scrolls, high.units.map((p) => p.c.label > 0)], [!!plan.side, plan.scrolls, plan.units.map((p) => p.c.label > 0)], `run ${i}: ${JSON.stringify(heights)}`);
+    if (plan.side && !plan.scrolls) {
+      heightsOf(plan, run, h, {});
+      const seen = heightsOf(high, run, h, heights);
+      for (const k in seen) tall[k] += seen[k];
+    }
     const fits = (plan.H + 1) * plan.scale <= h;
     const lanes = plan.units[0].c.label > 0;
     seen[!fits ? 'scroll' : lanes ? 'names' : 'roles']++;
@@ -110,6 +141,7 @@ test('200 random runs: a pane has the largest text that shows all of the diagram
     }
   }
   assert.ok(Math.min(...Object.values(seen)) > 10, `each kind of plan: ${JSON.stringify(seen)}`);
+  assert.ok(Math.min(...Object.values(tall)) > 10, `heights with and without a cut: ${JSON.stringify(tall)}`);
   assert.ok(parts[0.3] && Object.keys(parts).length > 2, `widths with and without a cut: ${Object.keys(parts)}`);
 });
 

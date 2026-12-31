@@ -14,6 +14,8 @@ const textW = (s, f) => Math.ceil(s.length * CH * f);
 // The boxes of a drawing that is W wide. Without `side` the stages go from top to bottom, and each block has
 // room for the peak of the run. With `side` they go from left to right: Waiting and Retire are one instruction
 // wide, or have the width `side[id]` of the user, and they show what fits in the height `side.h` of the pane.
+// Dispatch and a block of units have the height `side[id]` of the user, with `side.cut` only as far as it fits in
+// the pane. The other blocks of units fill the height of the pane.
 // With `lanes`, a unit has its name on the left of its instructions and no role lines, which needs much less height.
 // `order` has the units in the order of the user.
 export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, side = null, lanes = false) {
@@ -29,7 +31,13 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   const half = (W - gap) / 2;
   const [before, after] = side ? [sideW('waiting'), sideW('retire')] : [half, W];
   const dispatch = box('dispatch', 0, 0, before);
-  const waiting = side ? box('waiting', 0, dispatch.h + gap, before) : box('waiting', half + gap, 0, half);
+  const waiting = side ? box('waiting', 0, 0, before) : box('waiting', half + gap, 0, half);
+  // the least height of a block that shows what fits
+  const leastH = (id, b) => (b.folded ? b.h : head + pad + stackH(Math.min(3, pile[id])));
+  if (side) {
+    dispatch.h = Math.max(dispatch.h, Math.min(side.dispatch ?? 0, side.h - gap - leastH('waiting', waiting)));
+    waiting.y = dispatch.h + gap;
+  }
   const [execX, execY] = side ? [before + gap, 0] : [0, Math.max(dispatch.h, waiting.h) + gap];
   const execW = side ? W - execX - gap - after : W;
   // execution ports, as in vendor block diagrams: one box per unit with its name and role lines on
@@ -63,10 +71,11 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
       .filter((c) => c.band === band)
       .sort((a, b) => order.indexOf(a.u) - order.indexOf(b.u) || rank[a.kind] - rank[b.kind] || (a.n.port != null && b.n.port != null ? a.n.port - b.n.port : 0) || a.n.name.localeCompare(b.n.name, 'en', { numeric: true }));
     if (!list.length) continue;
-    bands.push({ band, y, folded: folded(band), units: list.map((c) => c.u) });
+    const block = { band, y, folded: folded(band), units: list.map((c) => c.u), rows: 0, more: 0 }; // `more`: what each row is higher than its text and its instructions
+    bands.push(block);
     y += bandH;
     if (folded(band)) {
-      for (const c of list) places[c.u] = { x: execX + 2 * pad, y: y - bandH, w: tokW, h: bandH, c, folded: true };
+      for (const c of list) places[c.u] = { x: execX + 2 * pad, y: y - bandH, w: tokW, h: bandH, c, row: 0, folded: true };
       y += ug;
       continue;
     }
@@ -90,12 +99,14 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
         const h = hdr + stackH(Math.max(...row.map((c) => Math.ceil((byUnit.get(c.u) || 1) / c.cols)))) + foot;
         let x = execX + 2 * pad;
         for (const c of row) {
-          places[c.u] = { x, y, w: c.w, h, hdr, c };
+          places[c.u] = { x, y, w: c.w, h, hdr, c, row: block.rows };
           x += c.w + ug;
         }
+        block.rows++;
         y += h + (lanes ? tg : ug);
       }
     }
+    block.h = y - block.y;
   }
   // tokens executing on no unit (no resource use) wait in a strip under the ports
   const noUnit = { x: execX + pad, y, cols: colsIn(execW) };
@@ -105,9 +116,27 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   const blocks = { dispatch, waiting, execute, retire };
   let H = retire.y + retire.h;
   if (side) {
-    const all = Math.max(waiting.y + waiting.h, H);
-    const least = ['waiting', 'retire'].map((id) => blocks[id].y + (blocks[id].folded ? blocks[id].h : head + pad + stackH(Math.min(3, pile[id]))));
-    H = Math.max(execute.h, ...least, Math.min(side.h, all));
+    const open = bands.filter((b) => b.rows);
+    const sized = open.slice(0, -1).filter((b) => side[b.band] > 0); // the last one takes the height that is left
+    for (const b of sized) {
+      const more = Math.max(0, Math.min(side[b.band] - b.h, side.cut ? side.h - execute.h : Infinity));
+      b.more = more / b.rows;
+      execute.h += more;
+    }
+    H = Math.max(execute.h, waiting.y + leastH('waiting', waiting), leastH('retire', retire), side.h);
+    const others = open.filter((b) => !sized.includes(b));
+    for (const b of others) b.more = (H - execute.h) / others.reduce((n, o) => n + o.rows, 0);
+    let down = 0;
+    for (const b of bands) {
+      b.y += down;
+      b.h += b.rows * b.more;
+      for (const u of b.units) {
+        places[u].y += down + places[u].row * b.more;
+        places[u].h += b.more;
+      }
+      down += b.rows * b.more;
+    }
+    noUnit.y += down;
     // the blocks beside each other end at one line; a last line has the number of the instructions that do not fit
     for (const [id, b] of Object.entries(blocks)) {
       if (id === 'dispatch' || b.folded) continue;
@@ -122,27 +151,32 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   return { W, H, side, blocks, units: places, noUnit, bands, wide };
 }
 
+// what the user can change in a pane: the width of a block, or the height of a block that has another one below it
+export const SIZES = { waiting: 'width', retire: 'width', dispatch: 'height', int: 'height', vec: 'height' };
 const LARGEST = 1.25; // the text is at most 15 px
 const SMALLEST = 0.85; // and at least 10 px, if this shows all of the drawing
 const BAR = 16; // the width of a scroll bar
 // The plan for a pane of w x h px: the largest text that shows all of the drawing. The units have their roles
 // if that fits at the size of the text in one column. In a pane that is too low for all of the drawing, the
-// text has that size, or less in a narrow pane, and the drawing scrolls. `sizes` has the widths in px that the
-// user gave to Waiting and Retire. They are cut where the drawing gets another arrangement or a scroll bar.
+// text has that size, or less in a narrow pane, and the drawing scrolls. `sizes` has the widths and heights in px
+// that the user gave (SIZES). They make the text smaller, and they are cut where it would get too small, or where
+// the drawing gets another arrangement or a scroll bar.
 export function fitFlow(units, shape, folded, w, h, sizes = {}) {
   const plans = (W, lanes, sides) => sides.map((side) => planFlow(units, shape, folded, W, side, lanes)).filter((p) => p.wide);
-  const fit = (most) => {
+  const fit = (own, most) => {
     for (const lanes of [false, true]) {
-      for (let scale = LARGEST; scale >= (lanes ? SMALLEST : 1); scale *= 0.98) {
-        const side = { h: h / scale - 1, waiting: Math.min(sizes.waiting, most) / scale || 0, retire: Math.min(sizes.retire, most) / scale || 0 };
-        const plan = plans(w / scale - 1, lanes, most ? [side] : [side, null]).find((p) => (p.H + 1) * scale <= h); // the view box has half a line width on each side
+      const least = lanes ? SMALLEST : 1;
+      for (let scale = LARGEST; scale >= least; scale *= 0.98) {
+        const side = { h: h / scale - 1 - 1e-6, cut: scale * 0.98 < least }; // the view box has half a line width on each side
+        for (const id in own) side[id] = (SIZES[id] === 'width' ? Math.min(own[id], most) : own[id]) / scale || 0;
+        const plan = plans(w / scale - 1, lanes, own ? [side] : [side, null]).find((p) => (p.H + 1) * scale <= h);
         if (plan) return { ...plan, scale };
       }
     }
   };
-  const first = fit(0);
-  for (const part of first?.side && (sizes.waiting > 0 || sizes.retire > 0) ? [0.3, 0.25, 0.2, 0.15, 0.1] : []) {
-    const plan = fit(part * w);
+  const first = fit();
+  for (const part of first?.side && Object.values(sizes).some((v) => v > 0) ? [0.3, 0.25, 0.2, 0.15, 0.1, 0] : []) {
+    const plan = fit(sizes, part * w);
     if (plan) return plan;
   }
   if (first) return first;

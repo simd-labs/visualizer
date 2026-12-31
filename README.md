@@ -80,6 +80,8 @@ The page starts with the assembly beside one result, and the other results are t
 
 - Drag the bar between two panes to set their sizes. The CPU flow shows all of its diagram,
   with larger text in a larger pane. It scrolls only if the text would get smaller than 10 px.
+- Pull the lower edge of a pane up, and its next tab opens below it. Push the bar back down
+  to the edge, and the two panes are one again.
 - Drag a tab to a side of a pane to split it, to the middle to add a tab, or to the edge
   of the window to get the full side. `Escape` stops the drag.
 - `⋯` moves the pane without a drag. The last two buttons maximize and close it.
@@ -107,8 +109,9 @@ with one box per execution port between the queues and retire. Each kind of unit
 its color, and a unit that has an instruction has a stronger tint. In a pane the
 diagram takes the order and the size that fit. There, the waiting and retire blocks are
 one instruction wide, and `+3 more` is the number of the instructions that do not fit.
-Drag the border of one of these blocks, or press an arrow key on it, to change its width.
-A double click gives the first width again. Drag a unit to give it another place in its
+The blocks of units fill the height of the pane. Drag the border of a block, or press an
+arrow key on it, to change its width or its height. A double click gives the first size
+again. Drag a unit to give it another place in its
 block, or press `Shift` and an arrow key on it. The key starts closed, and a small
 pane shows the name of each unit without its roles. In one column the stages go from
 top to bottom. A cycle slider with play and step buttons (and a 1 to 30 cycles/s

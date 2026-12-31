@@ -652,6 +652,110 @@ Object.assign(tasks, {
     await expect.poll(() => narrow('retire')).toBe(true);
   },
 
+  async 'panes: the blocks of the CPU flow fill the height of the pane, and the user can move the borders between them'(page) {
+    await page.setViewportSize({ width: 1280, height: 900 }); // some height is free
+    await arrange(page);
+    await run(page, oneAccumulator);
+    const high = async (sel) => (await place(page, sel)).h;
+    const blocks = async () => [await high('.flow-unit[data-kind="int"] > rect >> nth=0'), await high('.flow-unit[data-kind="vec"] > rect >> nth=0'), await high('.flow-block[data-block="dispatch"] > rect')];
+    const text = () => page.locator('#flow svg').evaluate((e) => e.getScreenCTM().a);
+    const free = async () => (await place(page, '#flow')).bottom - Math.max(...(await page.locator('.flow-unit').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().bottom))));
+    const [first, size] = [await blocks(), await text()];
+    expect(await free(), 'the space below the units').toBeLessThan(12);
+    const border = (id) => page.locator(`[data-size="${id}"]`);
+    const middle = async (id) => { const r = await place(page, `[data-size="${id}"] .grip`); return [r.x + r.w / 2, r.y + r.h / 2]; };
+    const drag = async (id, by) => {
+      const [x, y] = await middle(id);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + by, { steps: 5 });
+      const [, now] = await middle(id);
+      await page.mouse.up();
+      return now - y;
+    };
+    await drag('int', -900);
+    expect((await blocks())[0], 'the least height is not the automatic one').toBeLessThan(first[0] - 1);
+    await border('int').dblclick();
+    expect(await blocks()).toEqual(first);
+    for (const id of ['vec', 'int', 'dispatch']) {
+      const i = ['int', 'vec', 'dispatch'].indexOf(id);
+      const before = await blocks();
+      expect(await drag(id, 30), `the border of ${id} stays at the pointer`).toBeCloseTo(30, 0);
+      expect((await blocks())[i], `each row of ${id} gets a part`).toBeGreaterThan(before[i] + 5);
+      expect(await free()).toBeLessThan(12);
+    }
+    const [, y] = await middle('int');
+    await border('int').press('ArrowUp');
+    await expect(border('int')).toBeFocused();
+    expect((await middle('int'))[1]).toBeCloseTo(y - 20, 0);
+    await border('int').press('ArrowDown');
+    // a border that goes too far stops, without a scroll bar and with text of 10 px or more
+    await drag('vec', 900);
+    expect(await page.locator('#flow').evaluate((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight])).toEqual([0, 0]);
+    expect(12 * (await text())).toBeGreaterThanOrEqual(10);
+    const kept = await blocks();
+    await page.reload(); // the browser keeps the heights
+    await run(page, oneAccumulator);
+    expect(await blocks()).toEqual(kept);
+    await border('int').dblclick();
+    expect((await middle('int'))[1]).toBeLessThan(y - 10);
+    await page.locator('#layout-toggle').click();
+    await page.locator('#layout-reset').click();
+    await arrange(page);
+    await run(page, oneAccumulator);
+    expect([await blocks(), await text()]).toEqual([first, size]);
+  },
+
+  async 'panes: the lower edge of a pane opens its next tab below it, and puts it back'(page) {
+    await run(page, oneAccumulator);
+    const tabs = () => page.locator('.tab').allTextContents();
+    const first = await tabs();
+    const [edge, border] = [page.locator('.splitter.is-edge'), page.locator('.splitter.is-col:not(.is-edge)')];
+    const top = async (sel) => { const r = await place(page, sel); return [r.x + r.w / 2, r.y + r.h / 2]; };
+    const [x, y] = await top('.splitter.is-edge');
+    // slowly, because the player comes with the CPU flow and moves the edge: one change on each way
+    let changes = 0;
+    const to = async (from, end) => {
+      for (let at = from; at !== end; at += Math.sign(end - from) * 5) {
+        const was = await border.count();
+        await page.mouse.move(x, at);
+        changes += was !== (await border.count());
+      }
+    };
+    const low = Math.round(y);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await to(low, low - 60);
+    expect(changes, 'a pull of 60 px is enough').toBe(1);
+    await to(low - 60, low - 200);
+    expect([changes, Object.keys(await inView(page))]).toEqual([1, ['run-form', 'answer', 'flow-panel']]);
+    await to(low - 200, low);
+    expect([changes, await tabs(), Object.keys(await inView(page))]).toEqual([2, first, ['run-form', 'answer']]);
+    await to(low, low - 300);
+    await page.mouse.up();
+    expect(changes).toBe(3);
+    expect((await top('.splitter.is-col:not(.is-edge)'))[1], 'the border is at the pointer').toBeCloseTo(low - 295, -1);
+    await expect(page.locator('.flow-block')).toHaveCount(4);
+    // a pane above another one has no such edge
+    await expect(edge).toHaveCount(0);
+    const [, now] = await top('.splitter.is-col:not(.is-edge)');
+    await page.mouse.move(x, now);
+    await page.mouse.down();
+    await page.mouse.move(x, low, { steps: 20 });
+    await page.mouse.up();
+    expect([await tabs(), await border.count()]).toEqual([first, 0]);
+    // the arrow keys do the same
+    await edge.press('ArrowUp');
+    await expect(border).toBeFocused();
+    expect(Object.keys(await inView(page))).toEqual(['run-form', 'answer', 'flow-panel']);
+    for (let i = 0; i < 30 && (await border.count()); i++) await border.press('ArrowDown');
+    await expect(edge).toBeFocused();
+    expect(await tabs()).toEqual(first);
+    await edge.press('ArrowUp');
+    await page.getByRole('button', { name: 'Maximize: CPU flow' }).click();
+    await expect(edge).toHaveCount(0);
+  },
+
   async 'panes: the user can move a unit of the CPU flow to another place in its block'(page) {
     await arrange(page);
     await run(page, fourAccumulators);
@@ -972,7 +1076,7 @@ Object.assign(tasks, {
     const answer = await place(page, '#answer');
     await dragTab(page, 'timeline-panel', answer.x + 300, answer.bottom - 20);
     await dragTab(page, 'run-form', answer.right - 40, answer.y + 100);
-    await page.locator('.splitter.is-col').press('ArrowUp');
+    await page.locator('.splitter.is-col:not(.is-edge)').press('ArrowUp');
     await page.getByRole('button', { name: 'Close: Throughput and latency' }).click();
     const changed = await inView(page);
     expect(Object.keys(changed)).toEqual(['run-form', 'flow-panel', 'timeline-panel']);
@@ -1061,6 +1165,8 @@ const defects = {
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
   'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane': ['../style.css', '#flow svg { width: 100%; height: 100%;', '#flow svg {'],
   'panes: Waiting and Retire are one instruction wide, and the user can move their borders': ['flow-plan.js', 'side[id] ?? 0', '0'],
+  'panes: the blocks of the CPU flow fill the height of the pane, and the user can move the borders between them': ['flow-plan.js', 'side[b.band] - b.h, side.cut', 'b.h, side.cut'],
+  'panes: the lower edge of a pane opens its next tab below it, and puts it back': ['layout.js', 'above && !isAbove(e)', '!isAbove(e)'],
   'panes: the user can move a unit of the CPU flow to another place in its block': ['flow-plan.js', 'order.indexOf(a.u) - order.indexOf(b.u) || ', ''],
   'panes: the CPU flow goes to a window of its own, and comes back': ['render.js', 'drawAway && setFlowCycle(currentFlowModel, cycle)', '{}'],
   'two separate pages have their own folds': ['render.js', ' || !(flowAlone || drawAway)', ''],

@@ -6,6 +6,7 @@ import { el } from './answer.js';
 const LAYOUT_KEY = 'simd-labs-dock';
 const EDGE = 20; // px on each side of the edge of the dock that take a pane along the full side
 const LEAST = 120; // px that a splitter leaves to a pane
+const PULL = 40; // px that the user pulls the lower edge of a pane up before another pane opens below it
 const ALL = [0, 0, 100, 100]; // x, y, width and height in percent of the dock
 const SIDES = ['left', 'right', 'above', 'below'];
 
@@ -82,6 +83,7 @@ export function initLayout(onMode, onWindow) {
   let boxes = new Map(); // node: its place
   let tabBars = new Map(); // group: its frame with the tab bar, in front of its pane for the Tab key
   let splitters = new Map(); // node: the splitter before it
+  let edges = new Map(); // group: its lower edge at the end of the dock, if it has another tab
   const setBox = (e, box) => ['--x', '--y', '--w', '--h'].forEach((k, i) => e.style.setProperty(k, box[i]));
   // made one time for each draw, because a splitter that moves must stay in the document
   function part(map, n, make) {
@@ -95,6 +97,10 @@ export function initLayout(onMode, onWindow) {
       if (!frame.isConnected) panes.get(activeOf(n)).before(frame);
       setBox(frame, box);
       for (const id of tabsOf(n)) setBox(panes.get(id), box);
+      if (full || tabsOf(n).length < 2 || box[1] + box[3] < 99.9) return; // a pane above another one has a splitter there
+      const bar = part(edges, n, () => edge(n));
+      if (!bar.isConnected) bars.append(bar);
+      setBox(bar, [box[0], box[1] + box[3], box[2], 0]);
       return;
     }
     const kids = n.kids.filter(live);
@@ -120,6 +126,7 @@ export function initLayout(onMode, onWindow) {
     for (const frame of tabBars.values()) frame.remove();
     tabBars = new Map();
     splitters = new Map();
+    edges = new Map();
     bars.replaceChildren(mark);
     if (full && !tabsOf(groupOf(tree, full)).includes(full)) full = null;
     if (full) place(groupOf(tree, full), ALL);
@@ -161,19 +168,29 @@ export function initLayout(onMode, onWindow) {
       const [p, q] = [boxes.get(a), boxes.get(b)];
       return row ? [r.x + (r.width * p[0]) / 100, (r.width * (p[2] + q[2])) / 100] : [r.y + (r.height * p[1]) / 100, (r.height * (p[3] + q[3])) / 100];
     };
+    const most = () => 1 - Math.min(0.5, LEAST / span()[1]);
     const to = (share) => {
-      const least = Math.min(0.5, LEAST / span()[1]);
       const sum = a.size + b.size;
-      a.size = sum * Math.max(least, Math.min(1 - least, share));
+      a.size = sum * Math.max(1 - most(), Math.min(most(), share));
       b.size = sum - a.size;
       bar.ariaValueNow = Math.round(now() * 100);
       place(tree, ALL);
       save();
     };
     bar.ariaValueNow = Math.round(now() * 100);
+    // The player comes and goes with the CPU flow and moves the lower edge, so the pointer can be below that
+    // edge when this drag starts. It must be above the edge first, or the pane would open and close again.
+    let above = false;
+    const joins = !row && a.tabs && b.tabs;
+    const isAbove = (e) => e.clientY < span()[0] + span()[1] - PULL / 2;
+    bar.ongotpointercapture = (e) => (above = isAbove(e));
     bar.onpointerdown = (e) => !e.button && bar.setPointerCapture(e.pointerId);
     bar.onpointermove = (e) => {
       if (!bar.hasPointerCapture(e.pointerId)) return;
+      if (joins) {
+        if (above && !isAbove(e)) return join(a, b)?.setPointerCapture(e.pointerId);
+        above = isAbove(e);
+      }
       const [from, length] = span();
       to(((row ? e.clientX : e.clientY) - from) / length);
     };
@@ -181,9 +198,46 @@ export function initLayout(onMode, onWindow) {
       const step = { [row ? 'ArrowLeft' : 'ArrowUp']: -0.03, [row ? 'ArrowRight' : 'ArrowDown']: 0.03 }[e.key];
       if (!step) return;
       e.preventDefault();
+      if (joins && step > 0 && now() > most() - 1e-9) return join(a, b)?.focus();
       to(now() + step);
     };
     return bar;
+  }
+
+  // The lower edge of a group: a drag up opens the next tab below it. A drag down to the edge puts it back.
+  function edge(g) {
+    const [on, ids] = [activeOf(g), tabsOf(g)];
+    const next = ids[(ids.indexOf(on) + 1) % ids.length];
+    const bar = el('div', { className: 'splitter is-col is-edge', role: 'separator', tabIndex: 0, ariaOrientation: 'horizontal', ariaValueNow: 100, ariaLabel: `Open ${nameOf(next)} below ${nameOf(on)}` });
+    const open = () => {
+      move(next, g, 'below');
+      return splitters.get(groupOf(tree, next));
+    };
+    let lowest; // of the pointer in this drag
+    bar.ongotpointercapture = (e) => (lowest = e.clientY);
+    bar.onpointerdown = (e) => !e.button && bar.setPointerCapture(e.pointerId);
+    bar.onpointermove = (e) => {
+      if (!bar.hasPointerCapture(e.pointerId)) return;
+      lowest = Math.max(lowest, e.clientY);
+      if (e.clientY > lowest - PULL) return;
+      const splitter = open();
+      splitter.setPointerCapture(e.pointerId);
+      splitter.onpointermove(e);
+    };
+    bar.onkeydown = (e) => {
+      if (e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      open().focus();
+    };
+    return bar;
+  }
+  // the tabs of `b` go into `a`, in the order of the page
+  function join(a, b) {
+    const on = activeOf(a);
+    const at = [...panes.keys()];
+    for (const id of [...b.tabs]) tree = movePane(tree, id, a, 'tabs', a.tabs.find((t) => at.indexOf(t) > at.indexOf(id)));
+    show(on);
+    return edges.get(groupOf(tree, on));
   }
 
   function tabBar(g) {

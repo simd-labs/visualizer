@@ -541,6 +541,7 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 .flow-unit.is-held rect { stroke-width: 3; }
 .flow-place { pointer-events: none; }
 .flow-size { cursor: col-resize; touch-action: none; user-select: none; }
+.flow-size[aria-orientation="horizontal"] { cursor: row-resize; }
 .flow-size .grip { fill: var(--border-strong); }
 .flow-size:is(:hover, :focus-visible) .grip { fill: var(--accent); }
 .flow-fold:hover path { fill: var(--text); }
