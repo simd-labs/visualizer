@@ -132,7 +132,9 @@ test('no display name is generic without a role or an unknown mark', () => {
 // that each resource in its JSON resolves to a table entry, never the humanize
 // fallback. Mutation check: revert one generated rule's display to its raw
 // name (no parens) and both this and the generic-title test fail.
-test('every page CPU has an entry for every unit its probe JSON shows', (t) => {
+// CPUs with the same resource list have the same sched model, so they show the same names.
+test('every page CPU has an entry for every unit its probe JSON shows, the same for each CPU of a model', (t) => {
+  const models = new Map();
   const cpus = JSON.parse(readFileSync(new URL('../cpus.json', import.meta.url), 'utf8'));
   const MCA = process.env.MCA || 'llvm-mca-23';
   const probe = {
@@ -150,6 +152,10 @@ test('every page CPU has an entry for every unit its probe JSON shows', (t) => {
         const u = lookup(cpu, raw);
         assert.equal(u.fallback, false, `${triple}/${cpu}: ${JSON.stringify(raw)} fell back to "${u.name}"`);
       }
+      const model = j.TargetInfo.Resources.join('\n');
+      const shown = j.TargetInfo.Resources.map((raw) => lookup(cpu, raw).display);
+      const first = models.get(model) ?? models.set(model, { cpu, shown }).get(model);
+      assert.deepEqual(shown, first.shown, `${triple}/${cpu}: other names than ${first.cpu}, which has the same units`);
     }
   }
 });

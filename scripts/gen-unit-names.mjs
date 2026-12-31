@@ -8,7 +8,8 @@
 //
 // Deterministic: instructions and iteration order are fixed, output is
 // sorted. Re-run to regenerate; generated rules carry family 'probe-*' and
-// replace the previous generated set, hand-written rules are never touched.
+// replace the previous generated set. A hand-written rule changes only in its
+// CPU list, which grows to each CPU of a model that has its unit.
 //
 // Usage: node scripts/gen-unit-names.mjs   (env MCA overrides the binary)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -157,6 +158,13 @@ for (const triple of Object.keys(cpus).sort()) {
     g.cpus.push(cpu);
     groups.set(sig, g);
   }
+}
+
+// A resource list is one sched model, so a hand rule for one of its CPUs is
+// right for all of them.
+for (const r of hand) {
+  const same = [...groups.values()].filter((g) => g.cpus.some((c) => r.cpus.includes(c)) && g.resources.some((x) => r.re.test(baseOf(x))));
+  r.cpus = [...new Set([...r.cpus, ...same.flatMap((g) => g.cpus)])];
 }
 
 // 2. Classify every base of each group with the class probes.
