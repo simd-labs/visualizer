@@ -227,7 +227,7 @@ const tasks = {
     expect(await text(page, '#evidence')).toContain('Candidates');
     await expect(page.locator('.is-limit, .tag')).toHaveCount(0);
     await expect(page.locator('#chain-key')).toBeHidden();
-    await expect(page.locator('#flow-chain-key')).toBeHidden();
+    await expect(page.locator('#flow-status')).not.toContainText('cannot go faster');
   },
 
   async 'one bound explains 90% of the cycles: mostly, and the row limit is the reason for a short run'(page) {
@@ -402,33 +402,65 @@ const tasks = {
       await atCycle(page, cycle);
       const part = await page.locator('.flow-token[data-iter="0"][data-instr="1"] .flow-progress').evaluateAll((l) => l.map((e) => parseFloat(getComputedStyle(e).strokeDasharray)));
       const note = (await page.locator('#flow-list li').allTextContents()).filter((t) => t.startsWith('execute: 0:vfmadd231ps:4 '));
-      if (part.length || note.length) seen.push([...part, note.join().split(', ').find((t) => t.startsWith('cycle '))]);
+      if (part.length || note.length) seen.push([...part, note.join().match(/cycle \d+ of \d+/)?.[0]]);
     }
     expect(seen.map(([, note]) => note)).toEqual(Array.from({ length: 11 }, (_, i) => `cycle ${i + 1} of 11`));
     seen.forEach(([part], i) => expect(part).toBeCloseTo((i + 1) / 11, 3));
   },
 
-  async 'a result goes to the instruction that waited for it, thick on the limiting chain'(page) {
+  async 'the card says what an instruction waits for, and the line below the slider names the chain'(page) {
     await run(page, oneAccumulator);
     await flowInFront(page);
-    // rows of 5 instructions: 1 is the multiply-add of iteration 0, 6 the one of iteration 1
-    const chain = page.locator('.flow-result[data-from="1"][data-to="6"]');
-    let cycle = 0;
-    while (cycle < 40 && !(await chain.count())) await atCycle(page, ++cycle);
-    await expect(chain).toHaveClass('flow-result is-limit');
-    await page.locator('#flow-legend-fold summary').click(); // in a pane the key starts closed
-    await expect(page.locator('#flow-chain-key')).toBeVisible();
-    await expect(page.locator('#flow-list li', { hasText: ' 1:vfmadd231ps:4 ' })).toContainText('YMM0 comes from 0:vfmadd231ps:4');
-    const gap = await page.evaluate(() => {
-      const dot = document.querySelector('.flow-result[data-to="6"] circle').getBoundingClientRect();
-      const token = document.querySelector('.flow-token[data-iter="1"][data-instr="1"] rect').getBoundingClientRect();
-      const [x, y] = [dot.x + dot.width / 2, dot.y + dot.height / 2];
-      return Math.max(token.left - x, x - token.right, token.top - y, y - token.bottom);
+    const wait = (cycles) => `aits for ymm0 from 0:vfmadd231ps:4, and can start in ${cycles}, before that result is complete.`;
+    const token = page.locator('.flow-token[data-iter="1"][data-instr="1"]');
+    const card = page.locator('#flow-card');
+    await atCycle(page, 2);
+    await expect(page.locator('#flow-status')).toContainText(`The loop cannot go faster here: 1:vfmadd231ps:4 w${wait('4 cycles')}`);
+    await expect(page.locator('#flow-list li', { hasText: ' 1:vfmadd231ps:4 vf' })).toContainText(`W${wait('4 cycles')}`);
+    await expect(card).toBeHidden();
+    await token.hover();
+    await expect(card.locator('b')).toHaveText('1:vfmadd231ps:4');
+    expect(await card.locator('p').allTextContents()).toEqual([`W${wait('4 cycles')}`, 'Waits for ymm1 from 1:vmovups:3, and can start in 1 cycle, before that result is complete.', '2:vfmadd231ps:4 waits for ymm0 from it.']);
+    // the instructions that the card names keep their color, and the card covers none of them
+    const [bright, covered] = await page.evaluate(() => {
+      const bright = [...document.querySelectorAll('.flow-token')].filter((g) => getComputedStyle(g).opacity === '1');
+      const c = document.getElementById('flow-card').getBoundingClientRect();
+      const over = (r) => r.right > c.x && r.x < c.right && r.bottom > c.y && r.y < c.bottom;
+      return [bright.map((g) => g.textContent).sort(), bright.filter((g) => over(g.getBoundingClientRect())).length];
     });
-    expect(gap, 'the line ends at the token').toBeLessThanOrEqual(1);
-    // the load ends the wait of the first multiply-add, and it is not on the chain
-    for (cycle = 0; cycle < 40 && !(await page.locator('.flow-result[data-from="0"][data-to="1"]').count()); ) await atCycle(page, ++cycle);
-    await expect(page.locator('.flow-result[data-from="0"][data-to="1"]')).toHaveClass('flow-result');
+    expect(bright).toEqual(['0:vfmadd231ps:4', '1:vfmadd231ps:4', '1:vmovups:3', '2:vfmadd231ps:4']);
+    expect(covered).toBe(0);
+    await page.mouse.move(5, 5);
+    await expect(card).toBeHidden();
+    // a click keeps the card, and it goes along with its instruction
+    await token.click();
+    await page.mouse.move(5, 5);
+    await page.locator('#flow-step').click();
+    await expect(card.locator('p').first()).toHaveText(`W${wait('3 cycles')}`);
+    await expect(card).toBeVisible();
+    await atCycle(page, 6);
+    expect(await card.locator('p').allTextContents()).toEqual(['Runs on FP5, Memory 2, Load 2, FP0.', 'Done in 11 cycles.', '2:vfmadd231ps:4 waits for ymm0 from it.']);
+    // it closes with a second click and with Escape, also under the pointer, with a click beside the instructions and with a new run
+    const close = [() => token.click(), () => token.hover().then(() => page.keyboard.press('Escape')), () => page.locator('#flow').click({ position: { x: 3, y: 3 } }), () => run(page, oneAccumulator)];
+    await atCycle(page, 3); // in Waiting, where a click starts no drag
+    for (const [i, act] of close.entries()) {
+      if (i) await token.click();
+      await page.mouse.move(5, 5);
+      await expect(card, `close ${i}`).toBeVisible();
+      await act();
+      await expect(card, `close ${i}`).toBeHidden();
+    }
+    // the card is not above another tab, and it goes away with an instruction that scrolls out of view
+    await front(page, '#flow');
+    await atCycle(page, 6);
+    await token.click();
+    await front(page, '#timeline');
+    await expect(card).toBeHidden();
+    await page.setViewportSize({ width: 990, height: 768 });
+    await page.locator('#flow').evaluate((e) => e.scrollIntoView()); // a new drawing replaces the token
+    await expect(card).toBeVisible();
+    await page.locator('footer').scrollIntoViewIfNeeded();
+    await expect(card).toBeHidden();
   },
 
   async 'a block of the CPU flow folds to its name and the number of its instructions'(page) {
@@ -537,7 +569,6 @@ Object.assign(tasks, {
     });
     await drag(500);
     await expect.poll(flow).toEqual(whole); // a slow drag has more than one new drawing
-    expect((await flow()).text).toBeGreaterThan(first.text + 0.1); // not only by rounding
     // in a pane that is too low, the text keeps its size, and the diagram scrolls below the tabs and above the key
     await resize(() => page.setViewportSize({ width: 1100, height: 490 }));
     expect(await flow()).toMatchObject({ text: expect.closeTo(12, 1), scroll: [0, 0, 0, expect.any(Number)] });
@@ -545,17 +576,8 @@ Object.assign(tasks, {
     await page.locator('#flow').evaluate((e) => (e.scrollTop = 20));
     await page.locator('#theme-toggle').click();
     expect(await page.locator('#flow').evaluate((e) => e.scrollTop), 'a new drawing keeps the place').toBe(20);
-    // the results go between two rows of units, not across an instruction or a heading
-    let results = 0;
     for (let cycle = 5; cycle < 30; cycle++) {
       await atCycle(page, cycle);
-      const [all, crossing] = await page.evaluate(() => {
-        const tokens = [...document.querySelectorAll('.flow-token rect')].map((r) => r.getBBox());
-        const words = [...document.querySelectorAll('.flow-band')].map((t) => t.getBBox());
-        const lines = [...document.querySelectorAll('.flow-line')].map((l) => [...l.points].slice(1, 3));
-        return [lines, lines.filter(([a, b]) => [...tokens, ...words].some((t) => a.y > t.y && a.y < t.y + t.height && Math.max(a.x, b.x) > t.x && Math.min(a.x, b.x) < t.x + t.width))].map((l) => l.length);
-      });
-      results += all;
       // the stronger tint shows the units that have an instruction
       const wrong = await page.locator('.flow-unit').evaluateAll((units) => {
         const drawn = [...document.querySelectorAll('.flow-token > rect, .flow-marker > rect')].map((r) => r.getBoundingClientRect());
@@ -563,14 +585,14 @@ Object.assign(tasks, {
         return units.filter((g) => g.classList.contains('is-on') !== has(g.firstChild.getBoundingClientRect())).map((g) => g.textContent);
       });
       expect(wrong, `cycle ${cycle}`).toEqual([]);
-      expect(crossing, `cycle ${cycle}`).toBe(0);
-      await expect(page.locator('.flow-token ~ .flow-line'), 'a line goes behind the instructions').toHaveCount(0);
     }
-    expect(results).toBeGreaterThan(10);
-    for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }, wide]) {
+    const texts = [];
+    for (const size of [{ width: 1280, height: 720 }, wide, { width: 1920, height: 1080 }, wide]) {
       await resize(() => page.setViewportSize(size));
       expect(await flow(), `${size.width} x ${size.height}`).toEqual(whole);
+      texts.push((await flow()).text);
     }
+    expect(texts[2], 'a larger window has a larger text').toBeGreaterThan(texts[0] + 1);
     await drag(1080);
     await expect.poll(flow).toEqual(whole);
     expect((await flow()).text).toBeLessThan(first.text - 1);
@@ -769,7 +791,6 @@ Object.assign(tasks, {
     });
     const unit = (name) => page.locator('.flow-unit').filter({ has: page.locator('text', { hasText: new RegExp(`^${name}$`) }) });
     const first = await order('vec');
-    const [p, q, r, ...others] = first;
     const drag = async (from, to) => {
       const [a, b] = [await unit(from).boundingBox(), await unit(to).boundingBox()];
       await page.mouse.move(a.x + 10, a.y + 8);
@@ -779,9 +800,9 @@ Object.assign(tasks, {
       await page.mouse.up();
       await expect(page.locator('.is-held')).toHaveCount(0);
     };
-    await drag(p, r);
-    const moved = [q, r, p, ...others];
-    expect(await order('vec')).toEqual(moved);
+    await drag('FP0', 'FP2');
+    const moved = ['FP1', 'FP2', 'FP0', ...first.slice(3)];
+    expect([first.slice(0, 3), await order('vec')]).toEqual([['FP0', 'FP1', 'FP2'], moved]);
     // each instruction goes with its unit
     const inside = await page.locator('.flow-token[data-block="execute"]').evaluateAll((l) =>
       l.filter((e) => e.dataset.units).map((e) => {
@@ -793,42 +814,36 @@ Object.assign(tasks, {
     expect(inside).not.toContain(false);
     // a unit stays in its block
     const ints = await order('int');
-    await drag(q, ints[0]);
+    await drag('FP1', ints[0]);
     expect([await order('int'), await order('vec')]).toEqual([ints, moved]);
     // the keyboard: an arrow goes to the next unit, and Shift takes the unit along
     const at = (name) => page.locator(`.flow-place[aria-label="${name}"]`);
-    await at(q).press('ArrowRight');
-    await expect(at(r)).toBeFocused();
-    await at(r).press('Shift+ArrowRight');
-    await expect(at(r)).toBeFocused();
-    const keyed = [q, p, r, ...others];
+    await at('FP1').press('ArrowRight');
+    await expect(at('FP2')).toBeFocused();
+    await at('FP2').press('Shift+ArrowRight');
+    await expect(at('FP2')).toBeFocused();
+    const keyed = ['FP1', 'FP0', 'FP2', ...first.slice(3)];
     expect(await order('vec')).toEqual(keyed);
     // the browser keeps the order, also after a run for another CPU, here one with the same units
     await page.reload();
     await run(page, oneAccumulator, 'znver5');
-    expect(await order('vec')).not.toEqual(keyed);
+    expect(await order('vec')).toEqual(first);
     await page.locator('.flow-place').first().press('Shift+ArrowRight');
     await run(page, fourAccumulators);
     expect(await order('vec')).toEqual(keyed);
     await page.locator('#layout-toggle').click();
     await page.locator('#layout-reset').click();
     await front(page, '#flow');
-    await expect.poll(() => order('vec')).not.toEqual(keyed);
+    await expect.poll(() => order('vec')).toEqual(first);
     await atCycle(page, 14);
     expect(await list.textContent()).toBe(text);
-    // the order follows the size of the pane, and not the sizes that the pane had before
-    const orders = async () => [await order('int'), await order('vec'), await order('mem')];
-    const click = (...ids) => page.evaluate((l) => l.forEach((id) => document.getElementById(id).click()), ids);
-    await page.reload();
-    await run(page, fourAccumulators);
-    const fresh = await orders();
-    await click('layout-reset'); // the pane is higher behind another tab
-    await expect.poll(orders).not.toEqual(fresh);
-    await click('tab-flow-panel');
-    await expect.poll(orders).toEqual(fresh);
-    // also when the pane is back at its size before the charts follow
-    await click('layout-reset', 'tab-flow-panel');
-    await expect.poll(orders).toEqual(fresh);
+    // the reset draws again also when the pane is back at its size before the charts follow
+    const waiting = () => page.locator('.flow-block[data-block="waiting"] > rect').getAttribute('width');
+    const usual = await waiting();
+    await page.locator('[data-size="waiting"]').press('ArrowRight');
+    expect(await waiting()).not.toBe(usual);
+    await page.evaluate(() => ['layout-reset', 'tab-flow-panel'].forEach((id) => document.getElementById(id).click()));
+    await expect.poll(waiting).toBe(usual);
     // the units of the new rows have other widths: a unit that comes under the pointer in this way does not move
     await page.setViewportSize({ width: 800, height: 900 });
     await page.reload();
@@ -847,54 +862,6 @@ Object.assign(tasks, {
       expect(await order('mem'), `${by} px beside`).toEqual(after);
     }
     await page.mouse.up();
-  },
-
-  async 'panes: the units of the CPU flow stand where the results have a short way, and no line goes behind another unit'(page) {
-    const start = async () => {
-      await arrange(page);
-      await run(page, fourAccumulators);
-    };
-    const ways = () =>
-      page.evaluate(() => {
-        const slider = document.getElementById('flow-cycle');
-        const seen = { lines: 0, behind: 0, way: 0 };
-        const { a: scale, e: left, f: top } = document.querySelector('#flow svg').getScreenCTM();
-        const units = [...document.querySelectorAll('.flow-unit > rect:first-child')].map((r) => r.getBoundingClientRect());
-        for (slider.value = 0; ; slider.stepUp()) {
-          slider.dispatchEvent(new Event('input', { bubbles: true }));
-          for (const line of document.querySelectorAll('.flow-line')) {
-            const points = [...line.points].map((p) => [p.x * scale + left, p.y * scale + top]);
-            const [x, y] = points.at(-1);
-            const others = units.filter((u) => x < u.left || x > u.right || y < u.top || y > u.bottom);
-            seen.lines++;
-            for (const [i, [bx, by]] of points.slice(1).entries()) {
-              const [ax, ay] = points[i];
-              seen.way += (Math.abs(ax - bx) + Math.abs(ay - by)) / scale;
-              seen.behind += others.filter((u) => Math.max(ax, bx) > u.left + 1 && Math.min(ax, bx) < u.right - 1 && Math.max(ay, by) > u.top + 1 && Math.min(ay, by) < u.bottom - 1).length;
-            }
-          }
-          if (slider.value === slider.max) return seen;
-        }
-      });
-    await start();
-    const own = await ways();
-    expect(own.lines).toBeGreaterThan(20);
-    expect(own.behind).toBe(0);
-    // the way to a folded block is as short
-    await page.locator('#flow [data-fold="waiting"]').click();
-    const folded = await ways();
-    expect([folded.lines, folded.behind]).toEqual([own.lines, 0]);
-    expect(folded.way).toBeLessThan(1.1 * own.way);
-    await page.locator('#flow [data-fold="waiting"]').click();
-    // the same page with the units in their usual order
-    const source = readFileSync(new URL('../src/flow-plan.js', import.meta.url), 'utf8');
-    const body = source.replace('const least = best / 20;', 'const least = best;');
-    expect(body).not.toBe(source);
-    await page.route('**/src/flow-plan.js', (route) => route.fulfill({ contentType: 'text/javascript', body }));
-    await start();
-    const usual = await ways();
-    expect([usual.lines, usual.behind]).toEqual([own.lines, 0]);
-    expect(own.way).toBeLessThan(0.9 * usual.way);
   },
 
   async 'panes: the CPU flow goes to a window of its own, and comes back'(page) {
@@ -932,8 +899,9 @@ Object.assign(tasks, {
     await expect(win.locator('html')).toHaveAttribute('data-theme', await page.locator('html').getAttribute('data-theme'));
     await win.locator('.flow-token').first().hover();
     await expect(page.locator('.hl')).toHaveCount(1); // its line in the editor
+    await expect(win.locator('#flow-card')).toBeVisible();
+    await expect(page.locator('#flow-card')).toBeHidden();
     // the key and the widths are the same in the two windows
-    expect(await win.locator('#flow-chain-key').getAttribute('hidden')).toBe(await page.locator('#flow-chain-key').getAttribute('hidden'));
     const width = async () => (await place(win, '.flow-block[data-block="waiting"] > rect')).w;
     const narrow = await width();
     await win.locator('[data-size="waiting"]').press('ArrowRight');
@@ -1221,7 +1189,7 @@ const defects = {
   'a step moves each token from its place in the last cycle': ['render.js', 'before.get(t.row) ?? { x, y, g: null }', '{ x, y, g: null }'],
   'the slider and a system with reduced motion draw a cycle without motion': ['render.js', 'if (stillPage.matches) motion = null;', ''],
   'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],
-  'a result goes to the instruction that waited for it, thick on the limiting chain': ['render.js', 'const limit = chain.some(', 'const limit = !chain.some('],
+  'the card says what an instruction waits for, and the line below the slider names the chain': ['render.js', 'filter((w) => w.from === row)', 'filter((w) => w.to === row)'],
   'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],
   'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline': ['../style.css', ', :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))', ''],
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
@@ -1230,7 +1198,6 @@ const defects = {
   'panes: the blocks of the CPU flow fill the height of the pane, and the user can move the borders between them': ['flow-plan.js', 'side[b.band] - b.h, side.cut', 'b.h, side.cut'],
   'panes: the lower edge of a pane opens its next tab below it, and puts it back': ['layout.js', 'above && !isAbove(e)', '!isAbove(e)'],
   'panes: the user can move a unit of the CPU flow to another place in its block': ['flow-plan.js', 'order.indexOf(a.u) - order.indexOf(b.u) || ', ''],
-  'panes: the units of the CPU flow stand where the results have a short way, and no line goes behind another unit': ['render.js', 'else links.push({ from, to, n: 1 });', ''],
   'panes: the CPU flow goes to a window of its own, and comes back': ['render.js', 'drawAway && setFlowCycle(currentFlowModel, cycle)', '{}'],
   'two separate pages have their own folds': ['render.js', ' || !(flowAlone || drawAway)', ''],
   'panes: a splitter sets the size of two panes, and the charts follow': ['render.js', 'sizeWatch.observe(document.getElementById(id))', 'id'],

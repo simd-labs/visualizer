@@ -81,7 +81,8 @@ test('a znver4 run labels tokens, rows and the flow list as iteration:mnemonic:l
   const tok = page.locator('#flow svg .flow-token[data-instr="0"][data-iter="0"]');
   await expect(tok).toHaveCount(1);
   await expect(tok.locator('text')).toHaveText(labelOf(0, 0));
-  await expect(tok.locator('title')).toContainText(labelOf(0, 0));
+  await tok.hover();
+  await expect(page.locator('#flow-card b')).toHaveText(labelOf(0, 0));
   // timeline row of the same instance (rows are iteration-major, n = instructions.length)
   const row = page.locator('#timeline svg text.row').nth(0);
   await expect(row).toHaveText(labelOf(0, 0));

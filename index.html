@@ -96,8 +96,9 @@
         <div id="flow"></div>
         <details id="flow-legend-fold" open>
         <summary>Key</summary>
-        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>token: an instruction in flight, in the block it is in, labelled <span class="per">iteration</span>:mnemonic:line (<span class="per">iteration</span> 0 is the first pass through the <span class="code-word">loop</span>, line is 1-based in the editor)</span><span><i class="swatch-latency"></i>executing (latency): unit hold ended, result not ready yet</span><span><i class="swatch-progress"></i>the part of the latency that is over</span><span><i class="swatch-result"></i>the result that ends the wait of an instruction</span><span id="flow-chain-key" hidden><span class="swatch-chain"></span>the same, on the chain that limits the <span class="code-word">loop</span></span><span><i class="swatch-shared"></i>shared hold: the token's tag on every other unit it holds this cycle</span></p>
+        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>token: an instruction in flight, in the block it is in, labelled <span class="per">iteration</span>:mnemonic:line (<span class="per">iteration</span> 0 is the first pass through the <span class="code-word">loop</span>, line is 1-based in the editor)</span><span><i class="swatch-latency"></i>executing (latency): unit hold ended, result not ready yet</span><span><i class="swatch-progress"></i>the part of the latency that is over</span><span>point at a token to read what it waits for, and click it to keep the text</span><span><i class="swatch-shared"></i>shared hold: the token's tag on every other unit it holds this cycle</span></p>
         </details>
+        <div id="flow-card" aria-hidden="true" hidden></div>
       </section>
       <section id="instructions-panel" class="panel" data-pane="Instructions" aria-labelledby="h-instructions">
         <details id="instructions-fold" class="fold" open>

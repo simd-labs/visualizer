@@ -81,7 +81,6 @@ export function buildModel(json) {
   if (events) {
     for (const ev of events) rowEvents[ev.instr + ev.iter * n] = ev;
   }
-  const resultUnit = new Array(rows.length); // the unit that gives the result of a row
   rows.forEach((r, i) => {
     const ev = rowEvents[i];
     const span = (a, b, stage, opts) => {
@@ -104,28 +103,12 @@ export function buildModel(json) {
         if (ev.cycle + u.hold >= holdEnd) lastUnits = [u.unit];
       }
       holdEnd = Math.max(holdEnd, ev.cycle + 1);
-      resultUnit[i] = lastUnits[0];
       span(ev.cycle, Math.min(holdEnd, r.executed), 'execute', { units: ev.units.map((u) => [u.unit, ev.cycle, ev.cycle + u.hold]) });
       span(Math.max(holdEnd, ev.cycle), r.executed, 'execute', { latency: true, lastUnits, allUnits: ev.units.map((u) => u.unit) });
     } else {
       span(r.issued, r.executed, 'execute', { latency: true });
     }
     span(r.executed, r.retired, 'retire');
-  });
-
-  // The results that end a wait for operands, by the cycle in which they come. A wait
-  // that no register explains (a store behind an older load) has no entry.
-  const inputs = Map.groupBy(region.LoopBoundsView?.Dependencies ?? [], (e) => e.to);
-  const results = enter.map(() => []);
-  rows.forEach((r, i) => {
-    if (r.ready <= r.dispatched + 1) return;
-    for (const e of inputs.get(r.instr) ?? []) {
-      const from = i - r.instr - e.distance * n + e.from;
-      if (from < 0 || rows[from].issued + e.latency !== r.ready) continue;
-      const same = results[r.ready].find((x) => x.from === from && x.to === i);
-      if (same) same.registers.push(e.register);
-      else results[r.ready].push({ from, to: i, unit: resultUnit[from], registers: [e.register] });
-    }
   });
 
   return {
@@ -143,8 +126,26 @@ export function buildModel(json) {
     // null unless run with the -issue-events option of wasm/mca
     events,
     cycleIndex: { enter, maxCycle },
-    results,
+    inputs: Map.groupBy(region.LoopBoundsView?.Dependencies ?? [], (e) => e.to), // by the instruction that reads
   };
+}
+
+// The results that a row still waits for in a cycle: the row that gives each one, and the cycles that are left if
+// that row has started. A wait that no register explains (a store behind an older load) has no entry.
+export function waitsAt({ rows, inputs, instructions }, row, cycle) {
+  const { instr } = rows[row];
+  const waits = [];
+  for (const e of inputs.get(instr) ?? []) {
+    const from = row - instr - e.distance * instructions.length + e.from;
+    const left = rows[from]?.issued + e.latency - cycle;
+    if (!(left > 0)) continue;
+    let w = waits.find((w) => w.from === from);
+    if (!w) waits.push((w = { from, to: row, registers: [], left: 0, started: rows[from].issued <= cycle }));
+    w.registers.push(e.register.toLowerCase());
+    w.left = Math.max(w.left, left);
+    w.early = rows[from].executed > cycle + w.left; // some instructions start before the result is complete
+  }
+  return waits;
 }
 
 function parseIssueEvents(region) {

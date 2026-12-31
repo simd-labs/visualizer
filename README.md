@@ -111,22 +111,23 @@ diagram takes the order and the size that fit. There, the waiting and retire blo
 one instruction wide, and `+3 more` is the number of the instructions that do not fit.
 The blocks of units fill the height of the pane. Drag the border of a block, or press an
 arrow key on it, to change its width or its height. A double click gives the first size
-again. The units stand where the results have a short way between them. Drag a unit to
-give it another place in its block, or press `Shift` and an arrow key on it. The units
-of this CPU then keep your order until `Reset the layout`. The key starts closed, and a
-small pane shows the name of each unit without its roles. In one column the stages go
-from top to bottom. A cycle slider with play and step buttons (and a 1 to 30 cycles/s
-speed slider for play) moves
+again. Drag a unit to give it another place in its block, or press `Shift` and an
+arrow key on it. The units of this CPU then keep your order until `Reset the layout`.
+The key starts closed, and a small pane shows the name of each unit without its roles.
+In one column the stages go from top to bottom. A cycle slider with play and step
+buttons (and a 1 to 30 cycles/s speed slider for play) moves
 the tokens cycle by cycle, highlights the same column in the timeline, and
 updates an aria-live line with the cycle and busy units. Dropped JSON without
 issue events shows a notice instead of the diagram.
 
-A line on each executing token shows the part of its latency that is over. A line
-from a unit to a token shows the result that ended the wait of that token. It runs
-between the other units, and it is thick on the chain that limits the loop. The wait
-of an instruction with a memory operand can end before the result is complete, because
-its load starts first. With the reduced motion setting of the system, the tokens change
-place without motion.
+A line on each executing token shows the part of its latency that is over. Point at a
+token to read in a card where it runs or what it waits for, the number of cycles that
+are left, and which instructions wait for it. The tokens that the card names keep their
+color. A click keeps the card on that token in the next cycles. A second click or
+`Escape` closes it. While the chain that limits the loop waits for a result, the text
+below the slider names the two instructions. An instruction with a memory operand can
+start before the result is complete, because its load starts first. With the reduced
+motion setting of the system, the tokens change place without motion.
 
 Execution units appear under vendor-style names (`Port 0`, `ALU0`, `FP1`,
 `S0`, `V2`, `L0`) in integer, FP/vector and memory bands, with dividers as

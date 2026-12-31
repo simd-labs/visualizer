@@ -668,7 +668,7 @@ test('flow diagram: a token past its hold draws in execution with the latency st
   expect(tokBox.x + tokBox.width).toBeLessThanOrEqual(unitBox.x + unitBox.width + 1);
   expect(tokBox.y).toBeGreaterThanOrEqual(unitBox.y);
   expect(tokBox.y + tokBox.height).toBeLessThanOrEqual(unitBox.y + unitBox.height);
-  await expect(tok.locator('title')).toContainText('executing (latency), last on Load 2 (Zn4Load.2)');
+  await expect(page.locator('#flow-list li').first()).toContainText('executing (latency), last on Load 2 (Zn4Load.2)');
   await expect(page.locator('#flow-status')).toContainText('Executing (latency), last on Load 2.');
   expect(errors).toEqual([]);
 });

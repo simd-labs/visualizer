@@ -2,13 +2,12 @@
 // has room for its instructions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOW, CH, KIND, markW, planFlow, fitFlow, routeOf, orderUnits, paneOrder } from '../src/flow-plan.js';
+import { FLOW, CH, KIND, markW, planFlow, fitFlow } from '../src/flow-plan.js';
 
 const { head, pad, tokH, tg, font, small } = FLOW;
 let seed = 7;
 const below = (n) => (seed = (seed * 48271) % 2147483647) % n;
 const BLOCKS = ['waiting', 'retire', 'int', 'vec', 'mem'];
-const busy = ({ byUnit }) => [...byUnit.keys()].filter((u) => byUnit.get(u)); // the units that get an instruction
 function randomRun() {
   const units = Array.from({ length: 1 + below(24) }, (_, i) => ({
     name: ['ALU', 'Load ', 'Divider ', 'FP'][below(4)] + i,
@@ -44,7 +43,7 @@ function check(plan, { units, shape, folded }) {
   for (const [i, p] of open.entries()) {
     assert.ok(inside(p, plan.blocks.execute), `${p.c.n.name} is in the execution units`);
     const peak = shape.byUnit.get(p.c.u);
-    assert.ok(p.h >= p.hdr + rowsOf(peak || 1, p.c.cols) + (p.c.label ? 1 : pad), `${p.c.n.name} has room`);
+    assert.ok(p.h >= p.hdr + rowsOf(peak || 1, p.c.cols) + (p.c.label ? 2 : pad), `${p.c.n.name} has room`);
     if (peak) assert.ok(p.w >= 2 * pad + p.c.label + Math.min(peak, p.c.cols) * (shape.tokW + tg) - tg, `${p.c.n.name} is wide enough`);
     const text = Math.max(p.c.n.name.length * font, ...p.c.lines.map((l) => l.length * small)) * CH;
     assert.ok(p.w >= text + 2 * pad, `${p.c.n.name} has its text inside`);
@@ -175,114 +174,4 @@ test('300 random runs: one column has the stages from top to bottom at full text
     assert.equal(plan.scale, undefined);
     assert.ok(dispatch.y + dispatch.h < execute.y && waiting.y + waiting.h < execute.y && execute.y + execute.h < retire.y, 'top to bottom');
   }
-});
-
-test('300 random runs: the line of a result goes behind no other unit, and not along a border', () => {
-  const seen = { up: 0, down: 0, waiting: 0, noUnit: 0 };
-  for (let i = 0; i < 300; i++) {
-    const { units, shape, folded } = randomRun();
-    const plan = below(3) ? fitFlow(units, shape, folded, 900 + below(1100), 300 + below(800)) : planFlow(units, shape, folded, FLOW.W + below(900));
-    const { waiting, execute } = plan.blocks;
-    const slot = (p, k) => ({ x: p.x + pad + p.c.label + (k % p.c.cols) * (shape.tokW + tg), y: p.y + p.hdr + Math.floor(k / p.c.cols) * (tokH + tg) });
-    const used = busy(shape);
-    for (const from of used) {
-      const a = plan.units[from];
-      const unit = used[below(used.length)];
-      const b = plan.units[unit];
-      const targets = [
-        { ...(b.folded ? { x: b.x, y: b.y } : slot(b, below(shape.byUnit.get(unit)))), unit },
-        { ...(waiting.folded ? { x: waiting.x, y: waiting.y } : { x: waiting.x + pad, y: waiting.y + head }), gapX: plan.side && waiting.x + waiting.w + FLOW.gap / 2 },
-        ...(shape.pile.noUnit ? [{ x: plan.noUnit.x, y: plan.noUnit.y }] : []),
-      ];
-      for (const [n, to] of targets.entries()) {
-        const line = routeOf(plan, shape.tokW, from, to, below(9));
-        const [[x1, y1], [x2, y2]] = [line[0], line.at(-1)];
-        assert.ok(x1 > a.x && x1 < a.x + a.w && (y1 === a.y || y1 === a.y + a.h), 'it starts at the border of its unit');
-        assert.ok(x2 >= to.x && x2 <= to.x + shape.tokW && y2 >= to.y && y2 <= to.y + tokH, 'it ends at the instruction');
-        if (n === 0 && b.folded) assert.ok(x2 > b.x + markW, 'it does not end at the mark of a folded block');
-        if (to.gapX) assert.ok(Math.abs(line.at(-2)[0] - to.gapX) <= 1.5, 'it turns between Waiting and the units');
-        for (const [m, [x, y]] of line.slice(1).entries()) {
-          const [px, py] = line[m];
-          assert.ok(x === px || y === py, 'it has no slope');
-          const part = { x: Math.min(x, px) + 1e-6, y: Math.min(y, py) + 1e-6, w: Math.abs(x - px) - 2e-6, h: Math.abs(y - py) - 2e-6 };
-          for (const [u, p] of plan.units.entries()) {
-            if (p.folded) continue;
-            assert.ok((n === 0 && u === unit) || apart(part, p), `run ${i}: from ${from} to ${JSON.stringify(to)} behind ${u}`);
-            // only the two ends touch a unit
-            const end = (u === from && m === 0) || (n === 0 && u === unit && m === line.length - 2);
-            assert.ok(end || apart(part, { x: p.x - 0.9, y: p.y - 0.9, w: p.w + 1.8, h: p.h + 1.8 }), `run ${i}: from ${from} to ${JSON.stringify(to)} along ${u}`);
-          }
-          if (n === 0) assert.ok(inside(part, execute), `run ${i}: from ${from} to ${JSON.stringify(to)} leaves the execution units`);
-        }
-        seen[['', 'waiting', 'noUnit'][n] || (b.y <= a.y ? 'up' : 'down')]++;
-      }
-    }
-  }
-  assert.ok(Math.min(...Object.values(seen)) > 100, `each kind of line: ${JSON.stringify(seen)}`);
-});
-
-test('200 random runs: units that send results to each other come together, and the others keep the usual order', () => {
-  let moved = 0;
-  for (let i = 0; i < 200; i++) {
-    const { units, shape } = randomRun();
-    const open = () => false;
-    const used = busy(shape);
-    if (!used.length) continue;
-    const some = () => used[below(used.length)];
-    delete shape.order;
-    const plan = below(2) ? fitFlow(units, shape, open, 900 + below(1100), 300 + below(800)) : planFlow(units, shape, open, FLOW.W + below(900));
-    const usual = plan.bands.flatMap((b) => b.units);
-    assert.deepEqual(orderUnits(units, { ...shape, links: [] }, plan), usual, 'no result, no change');
-    const links = Array.from({ length: 1 + below(4) }, () => ({ from: some(), to: below(4) ? some() : undefined, n: 1 + below(20) }));
-    const order = orderUnits(units, { ...shape, links }, plan);
-    const next = planFlow(units, { ...shape, order }, open, plan.W, plan.side, plan.lanes);
-    check(next, { units, shape: { ...shape, order }, folded: open });
-    assert.ok(next.H <= plan.H + 1e-6, 'the drawing is not higher');
-    assert.deepEqual(next.bands.flatMap((b) => b.units), order, 'each unit stays in its block, and the dividers in their rows');
-    if (String(order) === String(usual)) continue;
-    moved++;
-    const length = (p) => {
-      let sum = 0;
-      for (const { from, to, n } of links) {
-        const b = p.units[to];
-        const { waiting } = p.blocks;
-        const spot = b ? { x: b.x + pad + b.c.label, y: b.y + b.hdr, unit: to } : { x: waiting.x + pad, y: waiting.y + head, gapX: p.side && waiting.x + waiting.w + FLOW.gap / 2 };
-        const line = routeOf(p, shape.tokW, from, spot, 0);
-        sum += n * line.slice(1).reduce((s, [x, y], m) => s + Math.abs(x - line[m][0]) + Math.abs(y - line[m][1]), 0);
-      }
-      return sum;
-    };
-    assert.ok(length(next) <= 0.95 * length(plan) + 1e-6, `run ${i}: ${length(plan)} to ${length(next)}`);
-  }
-  assert.ok(moved > 50, `${moved} runs have another order`);
-});
-
-test('40 random runs: the size of the pane alone sets the order of the units, and it never makes the text smaller', () => {
-  let moved = 0;
-  for (let i = 0; i < 40; i++) {
-    const { units, shape, folded } = randomRun();
-    const used = busy(shape);
-    if (!used.length) continue;
-    const some = () => used[below(used.length)];
-    const links = Array.from({ length: 1 + below(4) }, () => ({ from: some(), to: below(4) ? some() : undefined, n: 1 + below(20) }));
-    const run = (orders) => ({ ...shape, order: undefined, links, orders });
-    const kept = {};
-    for (let k = 0; k < 3; k++) {
-      const [w, h] = [900 + below(1100), 300 + below(800)];
-      const lay = (folded, order) => fitFlow(units, { ...shape, order }, folded, w, h);
-      const order = paneOrder(units, run(kept), folded, lay);
-      assert.deepEqual(order, paneOrder(units, run({}), folded, lay), 'the panes before do not change it');
-      const [usual, own] = [lay(folded), lay(folded, order)];
-      assert.ok(own.scale >= usual.scale && (!own.scrolls || usual.scrolls), `run ${i}, ${w} x ${h}: ${usual.scale} to ${own.scale}`);
-      const open = paneOrder(units, run(kept), () => false, lay);
-      if (order && open) assert.deepEqual(order, open, 'a fold does not move the units');
-      if (order && String(order) !== String(usual.bands.flatMap((b) => b.units))) moved++;
-      // a plan that is worse with the order
-      for (const worse of [{ scale: usual.scale / 2 }, { scale: 9, scrolls: true }]) {
-        const plan = { ...usual, scrolls: false };
-        assert.equal(paneOrder(units, run(kept), folded, (f, order) => (order ? { ...plan, ...worse } : plan)), undefined);
-      }
-    }
-  }
-  assert.ok(moved > 30, `${moved} panes have another order`);
 });

@@ -403,18 +403,20 @@ const checks = {
     assert.equal(checkLine(m, oneAccumulator, 'alderlake', {}), NOTHING);
   },
 
-  'results: each wait for operands ends with the last result that it needs'(m) {
-    const { rows, results } = m.buildModel(mca(oneAccumulator, 'znver4', [], 10));
-    const ends = results.flatMap((list, cycle) => list.map((r) => ({ cycle, ...r })));
-    // row 3i is the multiply-add of iteration i, which needs the sum of the iteration before it
-    assert.deepEqual(ends.filter((r) => r.to % 3 === 0).map((r) => [r.to, r.from, r.registers.join(), r.cycle - rows[r.from].issued]), repeatRows(9, (i) => [3 * i + 3, 3 * i, 'YMM0', 4]));
+  'waitsAt: an instruction is ready when its last wait ends'(m) {
+    const model = m.buildModel(mca(oneAccumulator, 'znver4', [], 10));
+    // row 3i is the multiply-add of iteration i, which needs the sum of the iteration before it for its last 4 cycles
+    for (let row = 3; row < 30; row += 3) {
+      const start = model.rows[row - 3].issued;
+      const wait = { from: row - 3, to: row, registers: ['ymm0'], early: true };
+      assert.deepEqual([-1, 0, 3, 4].map((c) => m.waitsAt(model, row, start + c)), [[{ ...wait, started: false, left: 5 }], [{ ...wait, started: true, left: 4 }], [{ ...wait, started: true, left: 1 }], []]);
+    }
     for (const cpu of ['znver4', 'skylake', 'alderlake', 'btver2']) {
-      const { rows, results } = m.buildModel(mca(memorySum, cpu, [], 10));
-      const woken = new Set(results.flatMap((list) => list.map((r) => r.to)));
+      const model = m.buildModel(mca(memorySum, cpu, [], 10));
       // the store (index 2 of 5) can also wait for an older load, which no register shows
-      const waited = [...rows.keys()].filter((i) => rows[i].ready > rows[i].dispatched + 1 && i % 5 !== 2);
+      const waited = [...model.rows.entries()].filter(([i, r]) => r.ready > r.dispatched + 1 && i % 5 !== 2);
       assert.ok(waited.length > 10, cpu);
-      assert.deepEqual(waited.filter((i) => !woken.has(i)), [], cpu);
+      for (const [i, { ready }] of waited) assert.deepEqual([-1, 0].map((c) => Math.max(0, ...m.waitsAt(model, i, ready + c).map((w) => w.left))), [1, 0], `${cpu}: ${i}`);
     }
   },
 };
@@ -473,7 +475,7 @@ const defects = {
   'simdref check: a loop of one cycle has no better value': [': Math.min(before, 1))', ': 0)', 'answer.js'],
   'simdref check: the measured loop of a jump has the cost of its target': ["['j', 'call', 'ret']", "['call', 'ret']", 'answer.js'],
   'simdref check: without a measured value the line says only that': ["ref?.kind !== 'measured'", '!ref', 'answer.js'],
-  'results: each wait for operands ends with the last result that it needs': ['- e.distance * n + e.from', '+ e.from', 'model.js'],
+  'waitsAt: an instruction is ready when its last wait ends': ['- e.distance * instructions.length + e.from', '+ e.from', 'model.js'],
 };
 
 // The names of the source are not the names that llvm-mca prints, so only the positions tell the lines.

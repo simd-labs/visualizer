@@ -545,7 +545,13 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 .flow-size .grip { fill: var(--border-strong); }
 .flow-size:is(:hover, :focus-visible) .grip { fill: var(--accent); }
 .flow-fold:hover path { fill: var(--text); }
-.flow-gone, .flow-line, .flow-result { pointer-events: none; }
+.flow-gone { pointer-events: none; }
+.flow-token { cursor: pointer; }
+.flow-tokens:has(> .is-picked) > :not(.is-picked) { opacity: 0.35; }
+#flow-card { position: fixed; z-index: 4; max-width: 21rem; padding: 0.5rem 0.7rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18); font-size: 0.85rem; pointer-events: none; }
+#flow-card b { display: block; font-family: var(--font-mono); }
+#flow-card code { color: var(--text-secondary); }
+#flow-card p { margin: 0.3rem 0 0; }
 .scroll svg { display: block; overflow: visible; }
 .scroll svg text:not([fill]), #flow svg text:not([fill]) { fill: var(--text); }
 .legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1.25rem; font-size: 13px; color: var(--text-secondary); margin-bottom: 0.4rem; }
@@ -556,7 +562,6 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 .legend i.swatch-token { background: var(--token); }
 .legend i.swatch-latency { background: var(--token-hollow); opacity: 0.6; border: 1px dashed var(--token-edge); }
 .legend i.swatch-progress { background: linear-gradient(var(--token) 0 0) left bottom / 60% 3px no-repeat, var(--token-hollow); border: 1px dashed var(--token-edge); }
-.legend i.swatch-result { height: 2px; background: var(--chart-edge); }
 .legend i.swatch-shared { background: var(--token-hollow); border: 2px solid var(--token); }
 /* execution-unit kinds: the outline color of their boxes in the flow diagram; slow units are dashed */
 .legend i.swatch-int, .legend i.swatch-branch, .legend i.swatch-vec, .legend i.swatch-mem, .legend i.swatch-slow { background: var(--surface); border: 2px solid; }

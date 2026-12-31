@@ -9,7 +9,6 @@ export const CH = 0.62; // monospace advance per em; shortcut: estimates label w
 export const kindOf = (unit) => (unit.cluster === 'other' || /div/i.test(unit.name) ? 'slow' : unit.cluster in KIND ? unit.cluster : 'int');
 
 const { gap, pad, head, name: nameH, tokH, tg, font, title, small, line: lineH, band: bandH, ug } = FLOW;
-const lineGap = 5; // the least gap between two rows of units: three lines fit, and none lies on a border
 const textW = (s, f) => Math.ceil(s.length * CH * f);
 
 // The boxes of a drawing that is W wide. Without `side` the stages go from top to bottom, and each block has
@@ -63,7 +62,7 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
     return rows;
   };
   const rank = { int: 0, vec: 0, mem: 0, branch: 1, slow: 2 };
-  const foot = lanes ? 1 : pad;
+  const foot = lanes ? 2 : pad;
   const places = [];
   const bands = [];
   let y = execY + head;
@@ -104,7 +103,7 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
           x += c.w + ug;
         }
         block.rows++;
-        y += h + (lanes ? lineGap : ug);
+        y += h + (lanes ? tg : ug);
       }
     }
     block.h = y - block.y;
@@ -149,99 +148,7 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   // each unit has the width of its text and of an instruction, and each block at the top the width of its heading
   const foldedW = bands.filter((b) => b.folded).map((b) => markW + textW(`${KIND[b.band]}: 99 instructions`, small));
   const wide = execW >= Math.max(...cols.map((c) => c.least), ...foldedW) + 6 * pad && (side || half > Math.max(tokW, textW('Waiting: 99 instructions', title)) + 4 * pad);
-  // the rows of units from top to bottom, each with the middle of the gaps beside its units
-  const rows = [...Map.groupBy(places, (p) => p.y).values()].sort((a, b) => a[0].y - b[0].y).map((row) => {
-    const xs = row[0].folded ? [] : row.map((p) => p.x - ug / 2).sort((a, b) => a - b).slice(1);
-    return { y: row[0].y, end: row[0].y + row[0].h, gaps: [execX + pad, ...xs, execX + execW - pad] };
-  });
-  return { W, H, side, lanes, blocks, units: places, noUnit, bands, rows, wide };
-}
-
-// The points of line `k` of a cycle, from unit `u` to the instruction at `to`: { x, y } and its `unit`, or `gapX`
-// beside Waiting. A line runs in the gaps between the rows and between the units, so it goes behind no other unit.
-export function routeOf({ units, rows }, tokW, u, to, k) {
-  const off = [0, 1.5, -1.5][k % 3]; // up to three lines beside each other in a gap
-  const a = units[u];
-  const start = (x) => Math.max(a.x + 8, Math.min(a.x + a.w - 8, x));
-  const i = rows.findIndex((r) => r.y === a.y);
-  const lane = (c) => (c < rows.length ? rows[c].y - lineGap / 2 - off : rows.at(-1).end + lineGap / 2 + off); // above row c
-  if (to.gapX) {
-    const [x, y, gate] = [a.x + 8 + 2 * off, to.y + tokH / 2, to.gapX + off];
-    return [[x, a.y], [x, lane(i)], [gate, lane(i)], [gate, y], [Math.min(to.x + tokW, to.gapX - gap / 2), y]]; // a folded block can be narrower than an instruction
-  }
-  const b = units[to.unit];
-  const j = b ? rows.findIndex((r) => r.y === b.y) : to.y < a.y ? -1 : rows.length;
-  const up = j <= i;
-  const [first, last] = up ? [i, j < i ? j + 1 : i] : [i + 1, j]; // the first and the last lane
-  const beside = b && !b.folded && !b.c.label; // into the left side of the instruction, else into its top or bottom
-  const x2 = beside ? to.x : to.x + tokW / 2;
-  const y2 = beside ? to.y + tokH / 2 : j < i ? to.y + tokH : to.y;
-  const gate = beside ? Math.max(...rows[j].gaps.filter((x) => x < b.x)) + off : x2;
-  // through the gap of each row on the way that adds the shortest way
-  let x = start(gate);
-  const xs = [];
-  for (let c = first; c !== last; c += up ? -1 : 1) {
-    const way = (g) => Math.abs(g - x) + Math.abs(g - gate);
-    x = rows[up ? c - 1 : c].gaps.map((g) => g + off).reduce((m, g) => (way(g) < way(m) ? g : m));
-    xs.push(x);
-  }
-  xs.push(gate);
-  const points = [[start(xs[0]), up ? a.y : a.y + a.h]];
-  for (const [n, x] of xs.entries()) {
-    const y = lane(first + (up ? -n : n));
-    points.push([points.at(-1)[0], y], [x, y]);
-  }
-  points.push([gate, y2]);
-  if (beside) points.push([x2, y2]);
-  return points;
-}
-
-// The order of the units that gives short lines for the results of the run. It starts with `usual`, the plan with the
-// usual order. The two units of a block whose exchange makes the lines the shortest change places, while that saves
-// 1/20 of the first length or more and makes the drawing no higher. So most units stay where the user knows them.
-// `links` has the results: `n` from a unit to a unit, or to Waiting if `to` is undefined.
-export function orderUnits(units, shape, usual) {
-  const length = (p) => {
-    const { waiting } = p.blocks;
-    let sum = 0;
-    for (const { from, to, n } of shape.links) {
-      const b = p.units[to];
-      const spot = b
-        ? { x: b.x + pad + b.c.label, y: b.y + b.hdr, unit: to }
-        : { x: waiting.x + pad, y: waiting.y + head, gapX: p.side && waiting.x + waiting.w + gap / 2 };
-      const line = routeOf(p, shape.tokW, from, spot, 0);
-      for (const [i, [x, y]] of line.slice(1).entries()) sum += n * (Math.abs(x - line[i][0]) + Math.abs(y - line[i][1]));
-    }
-    return sum;
-  };
-  const row = (u) => usual.units[u].c.band + (usual.units[u].c.kind === 'slow'); // the dividers stay in rows of their own
-  const linked = new Set(shape.links.flatMap((l) => [l.from, l.to]));
-  let order = usual.bands.flatMap((b) => b.units);
-  let best = length(usual);
-  const least = best / 20;
-  for (;;) {
-    let next;
-    for (const [i, a] of order.entries()) {
-      for (const [j, b] of order.entries()) {
-        if (j <= i || row(a) !== row(b) || !(linked.has(a) || linked.has(b))) continue;
-        const swapped = order.with(i, b).with(j, a);
-        const p = planFlow(units, { ...shape, order: swapped }, () => false, usual.W, usual.side, usual.lanes);
-        const c = p.H > usual.H + 1e-6 ? Infinity : length(p);
-        if (c < (next?.c ?? best - least)) next = { c, order: swapped };
-      }
-    }
-    if (!next) return order;
-    ({ c: best, order } = next);
-  }
-}
-
-// The order of the units in a pane of one size, where `lay(folded, order)` makes the plan. A fold or another size of a
-// block does not move the units. Only where the text would get smaller, the units have their usual order: undefined.
-export function paneOrder(units, shape, folded, lay) {
-  const plan = lay(() => false);
-  const order = (shape.orders[[plan.W, plan.H, plan.lanes, !plan.side]] ??= orderUnits(units, shape, plan));
-  const [usual, own] = [lay(folded), lay(folded, order)];
-  return own.scale < usual.scale || (own.scrolls && !usual.scrolls) ? undefined : order;
+  return { W, H, side, blocks, units: places, noUnit, bands, wide };
 }
 
 // what the user can change in a pane: the width of a block, or the height of a block that has another one below it
