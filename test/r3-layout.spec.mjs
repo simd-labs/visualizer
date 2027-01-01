@@ -21,7 +21,7 @@ test('cycle slider shows "cycle N of M" next to it and stays in sync', async ({ 
   await runExample(page);
   const out = page.locator('#flow-cycle-value');
   const max = await page.locator('#flow-cycle').getAttribute('max');
-  await expect(out).toHaveText(`cycle 0 of ${max}`);
+  await expect(out).toHaveText(new RegExp(`^cycle \\d+ of ${max}$`));
   await page.locator('#flow-cycle').fill('17');
   await page.locator('#flow-cycle').dispatchEvent('input');
   await expect(out).toHaveText(`cycle 17 of ${max}`);

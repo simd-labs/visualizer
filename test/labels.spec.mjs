@@ -84,6 +84,7 @@ test('a znver4 run labels tokens, rows and the flow list as iteration:mnemonic:l
   const labelOf = (iter, instr) => `${iter}:${mne(instructions[instr])}:${lines[instr]}`;
 
   // instruction 0 of iteration 0: movups on the example's line 4, in flight at cycle 0
+  await page.locator('#flow-cycle').fill('0');
   expect(labelOf(0, 0)).toBe('0:movups:4');
   const tok = page.locator('#flow svg .flow-token[data-instr="0"][data-iter="0"]');
   await expect(tok).toHaveCount(1);
@@ -121,6 +122,7 @@ test('a dropped JSON labels instances iteration:mnemonic, without a line', async
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#flow svg')).toHaveCount(1);
 
+  await page.locator('#flow-cycle').fill('0');
   const tok = page.locator('#flow svg .flow-token[data-instr="0"][data-iter="0"]');
   await expect(tok.locator('text')).toHaveText(`0:${mne(instructions[0])}`);
   await expect(tok.locator('text')).not.toHaveText(/:\d+$/);

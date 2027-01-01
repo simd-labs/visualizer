@@ -558,6 +558,26 @@ const tasks = {
     expect(await top()).toBe(before);
   },
 
+  async 'the CPU flow opens with work in each stage, and only names the units without work'(page) {
+    await run(page, oneAccumulator, 'skylake');
+    await front(page, '#flow');
+    const names = (sel) => page.locator(sel).evaluateAll((l) => [...new Set(l.map((g) => g.dataset.block ?? g.querySelector('text').textContent))].sort());
+    expect(await names('.flow-token')).toEqual(['dispatch', 'execute', 'retire', 'waiting']);
+    expect(await names('.flow-unit')).toEqual(['Port 0', 'Port 1', 'Port 2', 'Port 3', 'Port 5', 'Port 6']);
+    const idle = 'Not used in these cycles: FP divider, Integer divider, Port 4, Port 7.';
+    expect((await page.locator('.flow-idle').allTextContents()).join(' ')).toBe(idle);
+    await expect(page.locator('#flow-list p')).toHaveText(idle);
+    await page.locator('#flow-cycle').press('Home');
+    await expect(page.locator('#flow-status')).toContainText('Cycle 0. 5 dispatched');
+    // a port that LLVM has only for its tables
+    await run(page, oneAccumulator, 'sapphirerapids');
+    await expect(page.locator('#flow-status')).toContainText(' of 12 (');
+    await expect(page.locator('#flow-list')).not.toContainText('nvalid');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await run(page, shuffles, 'skylake');
+    expect(await page.locator('#timeline').evaluate((e) => [e.scrollWidth > e.clientWidth, e.scrollLeft])).toEqual([true, 0]);
+  },
+
   async 'code for another architecture than the CPU changes the CPU, and the page says so'(page) {
     await run(page, 'loop:\n  fmla v0.4s, v1.4s, v2.4s\n  subs x2, x2, #4\n  b.ne loop', 'skylake');
     await expect(page.locator('#cpu')).toHaveValue('neoverse-v2');
@@ -822,13 +842,12 @@ Object.assign(tasks, {
   },
 
   async 'panes: the blocks of the CPU flow fill the height of the pane, and the user can move the borders between them'(page) {
-    await page.setViewportSize({ width: 1280, height: 900 }); // some height is free
     await arrange(page);
     await run(page, oneAccumulator);
     const high = async (sel) => (await place(page, sel)).h;
     const blocks = async () => [await high('.flow-unit[data-kind="int"] > rect >> nth=0'), await high('.flow-unit[data-kind="vec"] > rect >> nth=0'), await high('.flow-block[data-block="dispatch"] > rect')];
     const text = () => page.locator('#flow svg').evaluate((e) => e.getScreenCTM().a);
-    const free = async () => (await place(page, '#flow')).bottom - Math.max(...(await page.locator('.flow-unit').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().bottom))));
+    const free = async () => (await place(page, '#flow')).bottom - Math.max(...(await page.locator('.flow-unit, .flow-idle').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().bottom))));
     const [first, size] = [await blocks(), await text()];
     expect(await free(), 'the space below the units').toBeLessThan(12);
     const border = (id) => page.locator(`[data-size="${id}"]`);
@@ -856,7 +875,7 @@ Object.assign(tasks, {
     const [, y] = await middle('int');
     await border('int').press('ArrowUp');
     await expect(border('int')).toBeFocused();
-    expect((await middle('int'))[1]).toBeCloseTo(y - 20, 0);
+    expect(Math.abs((await middle('int'))[1] - y + 20), 'the text can get larger').toBeLessThan(2);
     await border('int').press('ArrowDown');
     // a border that goes too far stops, without a scroll bar and with text of 10 px or more
     await drag('vec', 900);
@@ -927,7 +946,8 @@ Object.assign(tasks, {
 
   async 'panes: the user can move a unit of the CPU flow to another place in its block'(page) {
     await arrange(page);
-    await run(page, fourAccumulators);
+    const mixed = fourAccumulators.replace('loop:', 'loop:\n  vaddps %ymm9, %ymm10, %ymm11\n  vaddps %ymm9, %ymm10, %ymm12\n  vmovups %ymm0, (%rcx,%rax,4)'); // work for more units
+    await run(page, mixed);
     await atCycle(page, 14);
     const list = page.locator('#flow-list');
     const text = await list.textContent();
@@ -976,10 +996,18 @@ Object.assign(tasks, {
     expect(await order('vec')).toEqual(keyed);
     // the browser keeps the order, also after a run for another CPU, here one with the same units
     await page.reload();
-    await run(page, oneAccumulator, 'znver5');
+    await run(page, mixed, 'znver5');
     expect(await order('vec')).toEqual(first);
     await page.locator('.flow-place').first().press('Shift+ArrowRight');
+    await run(page, mixed);
+    expect(await order('vec')).toEqual(keyed);
+    // and the place of a unit that has no work in the code between
     await run(page, fourAccumulators);
+    expect(await order('vec')).toEqual(['FP1', 'FP0', 'FP4', 'FP5']);
+    await at('FP1').press('Shift+ArrowRight');
+    await run(page, mixed);
+    expect(await order('vec')).toEqual(first);
+    await at('FP0').press('Shift+ArrowRight');
     expect(await order('vec')).toEqual(keyed);
     await page.locator('#layout-toggle').click();
     await page.locator('#layout-reset').click();
@@ -995,21 +1023,33 @@ Object.assign(tasks, {
     await page.evaluate(() => ['layout-reset', 'tab-flow-panel'].forEach((id) => document.getElementById(id).click()));
     await expect.poll(waiting).toBe(usual);
     // the units of the new rows have other widths: a unit that comes under the pointer in this way does not move
-    await page.setViewportSize({ width: 800, height: 900 });
-    await page.reload();
-    await run(page, fourAccumulators);
-    await unit('Memory 1').scrollIntoViewIfNeeded();
-    const [a, b] = [await unit('AGU0').boundingBox(), await unit('Memory 1').boundingBox()];
-    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
-    await page.mouse.move(a.x + 10, a.y + 8);
-    await page.mouse.down();
-    const before = await order('mem');
-    await page.mouse.move(x, y);
-    const after = await order('mem');
-    expect(after).not.toEqual(before);
+    await run(page, 'loop:\n  cmp x0, x1\n  add x2, x2, #1\n  add x3, x3, #1\n  mul x5, x6, x7\n  sdiv x8, x9, x10\n  b.ne loop', 'neoverse-v2');
+    const boxes = () => page.locator('.flow-unit[data-kind="int"]').evaluateAll((l) =>
+      l.map((e) => {
+        const { x, y, width, height } = e.firstChild.getBoundingClientRect();
+        return { name: e.querySelector('text').textContent, x, y, width, height };
+      })
+    );
+    const third = async () => {
+      const names = (await boxes()).map((u) => u.name);
+      for (const a of names) for (const b of names.filter((n) => n !== a)) for (const part of [0.1, 0.9]) {
+        const now = await boxes();
+        const [from, to] = [a, b].map((n) => now.find((u) => u.name === n));
+        const [x, y] = [to.x + to.width * part, to.y + to.height / 2];
+        await page.mouse.move(from.x + 10, from.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(x, y);
+        const under = (await boxes()).find((u) => x > u.x + 2 && x < u.x + u.width - 2 && y > u.y && y < u.y + u.height)?.name;
+        if (under && under !== a && under !== b) return [x, y];
+        await page.mouse.up();
+      }
+      throw new Error('no move puts a third unit under the pointer');
+    };
+    const [x, y] = await third();
+    const after = await order('int');
     for (const by of [1, 2, 1, 0]) {
       await page.mouse.move(x + by, y);
-      expect(await order('mem'), `${by} px beside`).toEqual(after);
+      expect(await order('int'), `${by} px beside`).toEqual(after);
     }
     await page.mouse.up();
   },
@@ -1344,6 +1384,7 @@ const defects = {
   'an edit marks the results as old, and the same text again removes the mark': ['render.js', 'asm.value !== shownModel.source', 'false'],
   'in one column a long code leaves room, and Run brings the answer into the window': ['render.js', "if (model.fromAsm) reveal(document.getElementById('headline'));", ''],
   'after a run the editor shows the line that limits the code': ['render.js', 'if (model.fromAsm) showLine(', 'if (false) showLine('],
+  'the CPU flow opens with work in each stage, and only names the units without work': ['render.js', 'r.iter === model.iters >> 1', 'r.iter === 0'],
   'code for another architecture than the CPU changes the CPU, and the page says so': ['render.js', ': switched || (isExample', ': (isExample'],
   'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit': ['../style.css', '#timeline { margin-right: 40px; }', ''],
   'the CPU flow: only the instructions of the limit are red': ['render.js', 'red.has(t.instr) ?', 'true ?'],

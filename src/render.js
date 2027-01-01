@@ -1022,7 +1022,7 @@ const sizeKey = (id) => `flow-${id}-${SIZES[id]}`;
   const unitAt = (e) => document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('.flow-unit')?.dataset.unit).find(Boolean);
   const blockOf = (u) => flowLayout.bands.find((b) => b.units.includes(+u)).units;
   const move = (u, to) => {
-    const next = flowLayout.bands.flatMap((b) => b.units);
+    const next = [...flowLayout.order]; // also the units that have no box for this code
     const at = next.indexOf(+to);
     next.splice(next.indexOf(+u), 1);
     next.splice(at, 0, +u);
@@ -1099,7 +1099,7 @@ function statusText(model, cycle, tokens) {
   for (const t of tokens) counts[t.stage === 'ready' ? 'waiting' : t.stage]++;
   const busy = [...new Set(tokens.flatMap((t) => t.units))].sort((a, b) => a - b).map((u) => unitName(model, u));
   return `Cycle ${cycle}.${limitText(model, cycle, tokens)} ${counts.dispatch} dispatched, ${counts.waiting} waiting, ${counts.execute} running, ${counts.retire} done. `
-    + `Units busy: ${busy.length} of ${model.resources.length}${busy.length ? ` (${busy.join(', ')})` : ''}.`;
+    + `Units busy: ${busy.length} of ${model.units.filter((n) => !n.fake).length}${busy.length ? ` (${busy.join(', ')})` : ''}.`;
 }
 
 // the oldest wait of the chain that limits the code, in the cycles in which the result is on its way
@@ -1215,7 +1215,9 @@ function renderFlow(model) {
     stopFlow();
     setFlowCycle(model, Math.min(flowCycleMax, +slider.value + 1), GLIDE);
   };
-  setFlowCycle(model, 0);
+  // all stages have work when the middle iteration comes in; the timeline still shows its first cycles
+  setFlowCycle(model, model.rows.find((r) => r.iter === model.iters >> 1)?.dispatched ?? 0);
+  document.getElementById('timeline').scrollLeft = 0;
 }
 
 // The whole diagram except the tokens, drawn once per run (and on a theme
@@ -1228,7 +1230,7 @@ function drawFlowBlocks(model) {
   // the legend names each kind's units, so the colors read without the SVG
   for (const el of document.querySelectorAll('#flow-legend .flow-kind')) el.remove();
   for (const kind of Object.keys(KIND)) {
-    const names = model.units.filter((n) => kindOf(n) === kind).map((n) => n.name);
+    const names = model.units.filter((n, u) => kindOf(n) === kind && flowShape.byUnit.has(u)).map((n) => n.name);
     if (!names.length) continue;
     const item = document.createElement('span');
     item.className = 'flow-kind';
@@ -1242,7 +1244,7 @@ function drawFlowBlocks(model) {
   flowLayout = docked()
     ? fitFlow(model.units, flowShape, folded, host.clientWidth - 2, host.clientHeight, Object.fromEntries(Object.keys(SIZES).map((id) => [id, foldState[sizeKey(id)]]))) // less the padding
     : planFlow(model.units, flowShape, folded, Math.max(FLOW.W, host.clientWidth - 1)); // 1px under the width: the viewBox is W + 1 wide and must not downscale
-  const { W, H, side, scale, blocks, units, bands } = flowLayout;
+  const { W, H, side, scale, blocks, units, idle, bands } = flowLayout;
   const { pad, head, name: nameH, tokH, tg: tgap, font, title, small, line: lineH, band: bandH } = FLOW;
   const root = svg('svg', { width: W + 1, height: H + 1, viewBox: `-0.5 -0.5 ${W + 1} ${H + 1}`, preserveAspectRatio: 'xMidYMin' });
   const [width, height] = [(W + 1) * scale, (H + 1) * scale];
@@ -1310,8 +1312,8 @@ function drawFlowBlocks(model) {
         if (bd.folded) Object.assign(t.dataset, { count: bd.band, name });
       }
       model.resources.forEach((name, u) => {
+        if (!units[u] || units[u].folded) return;
         const { x, y: uy, w, h, c } = units[u];
-        if (units[u].folded) return;
         const ugr = svg('g', { class: 'flow-unit', 'data-unit': u, 'data-kind': c.kind, transform: `translate(${x},${uy})` });
         const rect = { width: w, height: h, rx: 3, fill: FLOW_COLORS[c.kind], stroke: FLOW_COLORS[c.kind], 'stroke-width': 1.2 };
         if (c.kind === 'slow') rect['stroke-dasharray'] = '4 3';
@@ -1324,6 +1326,9 @@ function drawFlowBlocks(model) {
         // the tooltip lists every role; the box's sub-label caps at three
         ugr.appendChild(svg('title', {})).textContent = `${c.n.full ? `${c.n.name} (${c.n.full})` : c.n.display}\n${label(name)}`;
         g.appendChild(ugr);
+      });
+      idle.lines.forEach((s, i) => {
+        g.appendChild(svg('text', { class: 'flow-idle', x: idle.x, y: idle.y + i * lineH + 9, 'font-size': small, fill: FLOW_COLORS.muted })).textContent = s;
       });
     }
     art.appendChild(g);
@@ -1567,8 +1572,9 @@ function setFlowCycle(model, cycle, motion = null) {
     ul.appendChild(li);
   }
   const host = document.getElementById('flow-list');
-  host.textContent = '';
-  host.appendChild(ul);
+  host.replaceChildren(ul);
+  const { lines } = flowLayout.idle;
+  if (lines.length) host.append(el('p', { textContent: lines.join(' ') }));
   if (flowAlone) firstWindow()?.cycle(cycle);
 }
 

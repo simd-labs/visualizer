@@ -273,8 +273,7 @@ export function renderFree(a, model) {
     if (own.length) rows.push([units(model, own), own.reduce((s, u) => s + a.load[u], 0), own.length * a.cycles]);
   }
   for (const r of rows.sort((x, y) => y[1] / y[2] - x[1] / x[2])) row(...r);
-  // the Invalid port of LLVM is no unit
-  const unused = a.load.map((_, u) => u).filter((u) => !seen.has(u) && !model.resources[u].endsWith('Invalid'));
+  const unused = a.load.map((_, u) => u).filter((u) => !seen.has(u) && !model.units[u].fake);
   if (unused.length) note(`Not used: ${units(model, unused)}`);
   return t;
 }

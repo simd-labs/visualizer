@@ -82,7 +82,8 @@ test('heatmap and flow show the same display name for each unit', async ({ page 
       text: u.querySelector('text').textContent,
       tip: u.querySelector('title')?.textContent ?? '',
     }));
-    return { cols, flow, n: cols.length };
+    const idle = document.querySelector('#flow-list p').textContent.slice(0, -1).split(': ')[1].split(', ');
+    return { cols, flow, idle, n: cols.length };
   });
   expect(r.n).toBeGreaterThan(10);
   expect(r.flow.length).toBeGreaterThan(10);
@@ -90,8 +91,8 @@ test('heatmap and flow show the same display name for each unit', async ({ page 
     const raw = /\(([^()]+)\)$/.exec(col.tip)?.[1];
     expect(raw, col.tip).toBeTruthy();
     const box = r.flow.find((f) => f.tip.split('\n').at(-1)?.trim() === raw);
-    expect(box, `flow box for ${raw}`).toBeTruthy();
-    expect(box.text).toBe(col.text);
+    if (box) expect(box.text).toBe(col.text);
+    else expect(r.idle, `${raw} has no box`).toContain(col.text);
   }
 });
 

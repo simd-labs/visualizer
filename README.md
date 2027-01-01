@@ -108,9 +108,10 @@ heading too, and the comparison with simdref, the heatmap and the "Data tables" 
 closed. The browser keeps each fold.
 
 The CPU flow diagram shows the dispatch, scheduler-waiting,
-scheduler-ready, execution-unit and retire blocks, with one box per real unit
-from the CPU's scheduling model. Issue events from the
-`-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
+scheduler-ready, execution-unit and retire blocks, with one box for each unit
+from the CPU's scheduling model that has work in the run. A text below the boxes names the
+other units. The diagram opens at the cycle that dispatches the middle iteration. Issue
+events from the `-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
 token on its exact busy unit. The layout follows the usual CPU block diagram,
 with one box per execution port between the queues and retire. Each kind of unit has
 its color, and a unit that has an instruction has a stronger tint. Red tokens are the

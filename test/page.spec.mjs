@@ -550,6 +550,9 @@ const Z4_CYCLE2 = [
   [0, 4, 'dispatch', []], [1, 4, 'dispatch', []],
 ];
 
+// the names of the units that have no work in the run
+const idleUnits = async (page) => (await page.locator('#flow-list p').textContent()).replace('Not used in these cycles: ', '').slice(0, -1).split(', ');
+
 test('flow diagram: tokens land on their events units at cycle 2, slider moves the timeline highlight', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -563,7 +566,7 @@ test('flow diagram: tokens land on their events units at cycle 2, slider moves t
   const blocks = await page.locator('#flow svg .flow-block').evaluateAll((els) => els.map((g) => g.dataset.block));
   expect(blocks).toEqual(['dispatch', 'waiting', 'execute', 'retire']);
   const nUnits = fixture('znver4').TargetInfo.Resources.length;
-  await expect(page.locator('#flow svg .flow-unit')).toHaveCount(nUnits);
+  expect((await page.locator('#flow svg .flow-unit').count()) + (await idleUnits(page)).length, 'a box or a name for each unit').toBe(nUnits);
   // unit names must be legible (7px was not) and fit inside their box
   const unitText = await page.locator('#flow svg .flow-unit').evaluateAll((gs) =>
     gs.map((g) => {
@@ -1219,7 +1222,7 @@ test('a new visit has an example in the editor, and Run renders its results with
   await expect(page.locator('#cpu')).toHaveValue('znver4');
   expect(await page.locator('#timeline svg text.row').count()).toBeGreaterThan(0);
   await expect(page.locator('#flow svg')).toHaveCount(1);
-  await expect(page.locator('#flow-status')).toContainText('Cycle 0.');
+  await expect(page.locator('#flow-status')).toHaveText(/^Cycle \d+\./);
   expect(errors).toEqual([]);
 });
 
@@ -1512,12 +1515,13 @@ for (const [cpu, { file, names }] of Object.entries(VENDOR)) {
       }))
     );
     const shown = units.map((u) => u.name);
-    for (const n of names) expect(shown, `${cpu} shows ${n}`).toContain(n);
+    const idle = await idleUnits(page);
+    for (const n of names) expect([...shown, ...idle], `${cpu} shows ${n}`).toContain(n);
     if (cpu === 'znver4') expect(shown.some((n) => /ALU|AGU|FP/.test(n))).toBe(true);
     // no box shows llvm-mca's raw name; its tooltip keeps it for traceability
     const raw = fixture(cpu).TargetInfo.Resources.map(label);
     for (const u of units) expect(raw, `${u.name} is not a raw name`).not.toContain(u.name);
-    for (const r of raw) expect(units.some((u) => u.title.endsWith(`\n${r}`)), `tooltip names ${r}`).toBe(true);
+    for (const u of units) expect(raw, `the tooltip of ${u.name}`).toContain(u.title.split('\n').at(-1));
     // bands top to bottom: int (with branch and slow units), then vec, then mem
     const band = { int: 0, branch: 0, slow: 0, vec: 1, mem: 2 };
     const top = (b) => Math.min(...units.filter((u) => band[u.kind] === b).map((u) => u.y));
@@ -1533,7 +1537,9 @@ for (const [cpu, { file, names }] of Object.entries(VENDOR)) {
 
 test('skylake: the dividers fold into the int band as dashed slow units', async ({ page }) => {
   await page.goto('/');
-  await runFixtureLoop(page, 'loop.s', 'skylake');
+  await page.locator('#asm').fill('divps %xmm1, %xmm0\ndivb %cl\nmovaps (%rdi), %xmm2');
+  await page.locator('#cpu').selectOption('skylake');
+  await page.locator('#run').click();
   const slow = page.locator('#flow svg .flow-unit[data-kind="slow"]');
   await expect(slow.locator('rect').first()).toHaveAttribute('stroke-dasharray', '4 3');
   expect(await slow.evaluateAll((l) => l.map((g) => g.querySelector('text').textContent))).toEqual(['Integer divider', 'FP divider']);

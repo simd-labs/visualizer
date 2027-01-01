@@ -19,7 +19,7 @@ const textW = (s, f) => Math.ceil(s.length * CH * f);
 // Dispatch and a block of units have the height `side[id]` of the user, with `side.cut` only as far as it fits in
 // the pane. The other blocks of units fill the height of the pane.
 // With `lanes`, a unit has its name on the left of its instructions and no role lines, which needs much less height.
-// `order` has the units in the order of the user.
+// `order` has the units in the order of the user. A unit without work in the run has no box: `idle` has its name.
 export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, side = null, lanes = false) {
   const step = tokW + tg;
   const colsIn = (w) => Math.max(1, Math.floor((w - 2 * pad + tg) / step));
@@ -67,11 +67,15 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   const foot = lanes ? 2 : pad;
   const places = [];
   const bands = [];
+  const sorted = []; // all units, in the order of their blocks
+  const isIdle = (c) => !byUnit.get(c.u);
   let y = execY + head;
   for (const band of ['int', 'vec', 'mem']) {
-    const list = cols
+    const all = cols
       .filter((c) => c.band === band)
       .sort((a, b) => order.indexOf(a.u) - order.indexOf(b.u) || rank[a.kind] - rank[b.kind] || (a.n.port != null && b.n.port != null ? a.n.port - b.n.port : 0) || a.n.name.localeCompare(b.n.name, 'en', { numeric: true }));
+    sorted.push(...all);
+    const list = all.filter((c) => !isIdle(c));
     if (!list.length) continue;
     const block = { band, y, folded: folded(band), units: list.map((c) => c.u), rows: 0, more: 0 }; // `more`: what each row is higher than its text and its instructions
     bands.push(block);
@@ -113,6 +117,16 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   // tokens executing on no unit (no resource use) wait in a strip under the ports
   const noUnit = { x: execX + pad, y, cols: colsIn(execW) };
   if (pile.noUnit) y += stackH(Math.ceil(pile.noUnit / noUnit.cols)) + ug;
+  // the units without work are one text below all others
+  const names = sorted.filter((c) => isIdle(c) && !c.n.fake).map((c) => c.n.name);
+  const words = names.length ? ['Not', 'used', 'in', 'these', 'cycles:', ...names.map((n, i) => n + (i < names.length - 1 ? ',' : '.'))] : [];
+  const idle = { x: execX + 2 * pad, y, lines: [] };
+  for (const word of words) {
+    const last = idle.lines.at(-1);
+    if (last && textW(`${last} ${word}`, small) <= execW - 4 * pad) idle.lines[idle.lines.length - 1] += ` ${word}`;
+    else idle.lines.push(word);
+  }
+  if (words.length) y += idle.lines.length * lineH + ug;
   const execute = { x: execX, y: execY, w: execW, h: y - ug + pad - execY };
   const retire = side ? box('retire', W - after, 0, after) : box('retire', 0, execY + execute.h + gap, W);
   const blocks = { dispatch, waiting, execute, retire };
@@ -139,6 +153,7 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
       down += b.rows * b.more;
     }
     noUnit.y += down;
+    idle.y += down;
     // the blocks beside each other end at one line; a last line has the number of the instructions that do not fit
     for (const [id, b] of Object.entries(blocks)) {
       if (id === 'dispatch' || b.folded) continue;
@@ -149,8 +164,8 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
   }
   // each unit has the width of its text and of an instruction, and each block at the top the width of its heading
   const foldedW = bands.filter((b) => b.folded).map((b) => markW + textW(`${bandName(units, b.band)}: 99 instructions`, small));
-  const wide = execW >= Math.max(...cols.map((c) => c.least), ...foldedW) + 6 * pad && (side || half > Math.max(tokW, textW('Waiting: 99 instructions', title)) + 4 * pad);
-  return { W, H, side, blocks, units: places, noUnit, bands, wide };
+  const wide = execW >= Math.max(...cols.filter((c) => !isIdle(c)).map((c) => c.least), ...words.map((s) => textW(s, small)), ...foldedW) + 6 * pad && (side || half > Math.max(tokW, textW('Waiting: 99 instructions', title)) + 4 * pad);
+  return { W, H, side, blocks, units: places, order: sorted.map((c) => c.u), noUnit, idle, bands, wide };
 }
 
 // what the user can change in a pane: the width of a block, or the height of a block that has another one below it

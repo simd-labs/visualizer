@@ -65,5 +65,6 @@ export function lookup(cpu, raw) {
   }
   const out = { name, role: u.role, display: u.role ? `${name} (${u.role})` : name, cluster: u.cluster, port: u.port, fallback: u.fallback };
   if (u.full) out.full = u.full;
+  if (base.endsWith('Invalid')) out.fake = true; // a placeholder in the tables of LLVM
   return out;
 }

@@ -14,8 +14,9 @@ function randomRun() {
     role: [null, 'store/fma', 'LSU: load/store unit', 'ALU / shift / branch'][below(4)],
     cluster: ['int', 'vec', 'mem', 'branch', 'other', 'new'][below(6)],
     port: below(2) ? i : null,
+    fake: !below(9),
   }));
-  const byUnit = new Map(units.map((_, u) => [u, below(9)]));
+  const byUnit = new Map(units.map((_, u) => [u, u ? below(9) : 1 + below(8)]));
   const pile = { dispatch: 1 + below(8), waiting: 1 + below(60), execute: 1, retire: 1 + below(110), noUnit: below(3) ? 0 : 1 + below(9) };
   const closed = new Set(BLOCKS.filter(() => !below(5)));
   const shuffled = units.map((_, u) => [below(1000), u]).sort((a, b) => a[0] - b[0]).map(([, u]) => u);
@@ -38,7 +39,13 @@ function check(plan, { units, shape, folded }) {
     const free = b.h - head - pad - rowsOf(more ? b.shown + b.cols : shape.pile[id], b.cols);
     assert.ok(free >= -1e-6 && (!more || (free < tokH + tg && b.shown >= 2 && id !== 'dispatch')), `${id} has room for ${b.shown} of ${shape.pile[id]}: ${free}`);
   }
-  assert.equal(plan.units.filter(Boolean).length, units.length, 'each unit has a place');
+  const every = units.map((_, u) => u);
+  const idle = plan.order.filter((u) => !shape.byUnit.get(u) && !units[u].fake);
+  assert.deepEqual([...plan.order].sort((a, b) => a - b), every, 'the order has each unit');
+  assert.deepEqual(every.filter((u) => plan.units[u]), every.filter((u) => shape.byUnit.get(u)), 'each unit with work has a place');
+  assert.equal(plan.idle.lines.join(' '), idle.length ? `Not used in these cycles: ${idle.map((u) => units[u].name).join(', ')}.` : '', 'the others are in the text');
+  const note = { ...plan.idle, w: Math.max(0, ...plan.idle.lines.map((l) => l.length)) * small * CH, h: plan.idle.lines.length * FLOW.line };
+  assert.ok(!idle.length || inside(note, plan.blocks.execute), 'the text is in the execution units');
   const open = plan.units.filter((p) => !p.folded);
   for (const [i, p] of open.entries()) {
     assert.ok(inside(p, plan.blocks.execute), `${p.c.n.name} is in the execution units`);
@@ -47,6 +54,7 @@ function check(plan, { units, shape, folded }) {
     if (peak) assert.ok(p.w >= 2 * pad + p.c.label + Math.min(peak, p.c.cols) * (shape.tokW + tg) - tg, `${p.c.n.name} is wide enough`);
     const text = Math.max(p.c.n.name.length * font, ...p.c.lines.map((l) => l.length * small)) * CH;
     assert.ok(p.w >= text + 2 * pad, `${p.c.n.name} has its text inside`);
+    if (idle.length) assert.ok(apart(p, note), `${p.c.n.name} and the text are apart`);
     for (const q of open.slice(i + 1)) assert.ok(apart(p, q), `${p.c.n.name} and ${q.c.n.name} are apart`);
   }
   for (const b of plan.bands) if (b.folded) assert.ok(plan.blocks.execute.w >= 2 * pad + `${KIND[b.band]}: 99 instructions`.length * small * CH, `${b.band} has its text inside`);
@@ -83,12 +91,13 @@ function partOf({ scale, blocks }, { shape, folded }, w, sizes) {
 // In a pane without a scroll bar the blocks of units fill the height. A block that is not the last open one has the
 // height of the user, if that is enough for its instructions and if the pane has room for it. Gives the number of
 // the blocks with that height and the number of the cut ones.
-function heightsOf({ scale, blocks, bands, H }, { shape, folded }, h, sizes) {
+function heightsOf({ scale, blocks, bands, idle, H }, { shape, folded }, h, sizes) {
   assert.ok(Math.abs((H + 1) * scale - h) < 1e-3, 'the drawing fills the pane');
   const open = bands.filter((b) => !b.folded);
   const end = blocks.execute.y + blocks.execute.h;
   assert.ok(Math.abs(end - H) < 1e-6);
-  if (open.at(-1) === bands.at(-1) && open.length && !shape.pile.noUnit) assert.ok(end - open.at(-1).y - open.at(-1).h < pad + 1e-6, 'no empty space below the units');
+  const last = idle.lines.length ? idle.y + idle.lines.length * FLOW.line : open.at(-1) === bands.at(-1) && !shape.pile.noUnit ? open.at(-1)?.y + open.at(-1)?.h - FLOW.ug : null;
+  if (open.length && last !== null) assert.ok(Math.abs(end - last - pad) < 1e-6, 'no empty space at the end');
   const seen = { own: 0, cut: 0 };
   const count = (got, want, least) => (Math.abs(got - Math.max(want, least)) < 1e-6 ? want > least && seen.own++ : (assert.ok(got < want && scale < 1.02, `${got} for ${want} at ${scale}`), seen.cut++));
   const natural = (b) => b.h - b.rows * b.more;
@@ -148,10 +157,19 @@ test('200 random runs: a pane has the largest text that shows all of the diagram
 test('the rows of a block have about the same number of units, and the first divider starts a new row', () => {
   const unit = (name) => ({ name, role: null, cluster: 'int', port: null });
   const names = [...Array.from({ length: 7 }, (_, i) => `ALU${i}`), 'Divider 0', 'Divider 1'];
-  const shape = { pile: { dispatch: 1, waiting: 1, execute: 1, retire: 1, noUnit: 0 }, byUnit: new Map(), tokW: 90 };
+  const shape = { pile: { dispatch: 1, waiting: 1, execute: 1, retire: 1, noUnit: 0 }, byUnit: new Map(names.map((_, u) => [u, 1])), tokW: 90 };
   const plan = planFlow(names.map(unit), shape, () => false, 700); // six of these units fit in a row
   const rows = Object.values(Object.groupBy(plan.units, (p) => p.y)).map((row) => row.length);
   assert.deepEqual(rows, [4, 3, 2]);
+});
+
+test('a code that uses no unit has all of them in the text', () => {
+  const run = randomRun();
+  run.shape.byUnit = new Map();
+  for (const plan of [planFlow(run.units, run.shape, run.folded, FLOW.W), fitFlow(run.units, run.shape, run.folded, 1000, 700)]) {
+    check(plan, run);
+    assert.deepEqual(plan.bands, []);
+  }
 });
 
 test('a pane that is narrow or has no size has text of 10 px or more', () => {
