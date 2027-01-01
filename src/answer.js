@@ -477,34 +477,39 @@ export function renderCompare(A, B) {
   row('CPU', (v) => v.cpu);
   // a loop beside a block has both words
   const both = (word) => [...new Set([A, B].map((v) => word(v.analysis)))].join(' or ');
+  row(`Elements per ${both(per)}`, (v) => {
+    const input = el('input', { type: 'number', min: 1, value: v.elements ?? '', ariaLabel: `Elements per ${per(v.analysis)} of ${v === A ? 'A' : 'B'}` });
+    input.addEventListener('input', () => {
+      v.elements = input.valueAsNumber > 0 ? input.valueAsNumber : null;
+      update();
+    });
+    return input;
+  });
   row(`Cycles per ${both(per)}`, (v) => num(v.analysis.cycles));
+  const each = row('Cycles per element', () => '');
   row(`Latency of one ${both(per)}`, (v) => v.analysis.latency ?? 'unknown');
   row('Limit', (v) => limitText(v.analysis));
   if (A.analysis.alias !== B.analysis.alias) row('Loads wait for each earlier store', (v) => (v.analysis.alias ? 'yes' : 'no'));
   for (const kind of ['latency', 'ports', 'dispatch']) row(`${NAMES[kind]}, at least`, (v) => (boundOf(v, kind) ? num(boundOf(v, kind).cycles) : 'unknown'));
   row('Free dispatch slots', (v) => `${count(v.analysis.freeSlots)} of ${count(v.analysis.freeSlots + v.analysis.uops)}`);
-  row(`Elements per ${both(per)}`, (v) => {
-    const input = el('input', { type: 'number', min: 1, value: v.elements, ariaLabel: `Elements per ${per(v.analysis)} of ${v === A ? 'A' : 'B'}` });
-    input.addEventListener('input', () => {
-      if (!(input.valueAsNumber > 0)) return;
-      v.elements = input.valueAsNumber;
-      update();
-    });
-    return input;
-  });
-  const each = row('Cycles per element', () => '');
 
+  // one iteration of the same code does the same work on each CPU, for other code only the user knows it
+  const sameCode = A.model.instructions.join() === B.model.instructions.join();
   function update() {
-    const [ca, cb] = [A, B].map((v) => v.analysis.cycles / v.elements);
-    each[0].textContent = ca.toFixed(3);
-    each[1].textContent = cb.toFixed(3);
-    const what = A.elements === 1 && B.elements === 1 ? both(per) : 'element';
+    const known = A.elements && B.elements;
+    const [ca, cb] = [A, B].map((v) => v.analysis.cycles / (known ? v.elements : 1));
+    [ca, cb].forEach((c, i) => (each[i].textContent = known ? c.toFixed(3) : 'unknown'));
+    branch.textContent = '';
+    if (!known && !sameCode) {
+      verdict.textContent = `Which one is faster? How many elements (numbers of the input) does one ${both(per)} do? Type it for A and for B.`;
+      return;
+    }
+    const what = !known || (A.elements === 1 && B.elements === 1) ? both(per) : 'element';
     const [fast, slow] = ca < cb ? ['A', 'B'] : ['B', 'A'];
     const ratio = Math.max(ca, cb) / Math.min(ca, cb);
     verdict.textContent = ratio < 1.02
       ? `A and B take the same number of cycles for each ${what}.`
       : `${fast} ${A.cpu === B.cpu ? 'is faster' : 'needs fewer cycles'}: ${slow} needs ${num(ratio)} times the cycles of ${fast} for each ${what}.`;
-    if (A.elements === 1 || B.elements === 1) verdict.textContent += ' Set the elements per iteration when the two do not do the same work.';
     for (const v of [A, B]) if (inModelOnly(v.analysis)) verdict.textContent += ` The hardware ${v.analysis.measuredCpu ? 'does not' : 'very likely does not'} have the limit of ${v === A ? 'A' : 'B'}.`;
     if (A.cpu !== B.cpu) verdict.textContent += ' The two CPUs can run at different frequencies.';
     branch.textContent = breakEven();
@@ -512,13 +517,13 @@ export function renderCompare(A, B) {
 
   // the rate of mispredicted branches at which the version with the branch loses its lead
   function breakEven() {
-    const [ia, ib] = [A, B].map((v) => innerBranches(v.model) / v.elements);
+    const [ia, ib] = [A, B].map((v) => innerBranches(v.model) / (v.elements ?? 1));
     if (ia === ib) return '';
     const [x, o] = ia > ib ? [A, B] : [B, A];
     const name = x === A ? 'A' : 'B';
     const penalty = x.analysis.mispredictPenalty;
     if (!penalty) return `${name} has more inner branches. The cost of a mispredicted one is unknown.`;
-    const lead = (o.analysis.cycles * x.elements) / o.elements - x.analysis.cycles;
+    const lead = (o.analysis.cycles * (x.elements ?? 1)) / (o.elements ?? 1) - x.analysis.cycles;
     const start = `${name} has more inner branches, and the model never mispredicts. At ${penalty} cycles for each mispredicted branch (from the table of the model), `;
     if (lead <= 0) return `${start}each one adds to the cycles of ${name}.`;
     const inner = innerBranches(x.model);

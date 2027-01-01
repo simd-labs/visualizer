@@ -118,6 +118,7 @@ test('A and B have a latency row, and the verdict stays on the throughput', asyn
   await run(page, loop);
   await page.locator('#keep').click();
   await run(page, block);
+  for (const name of ['Elements per iteration of A', 'Elements per run of B']) await page.getByLabel(name).fill('1');
   const rows = await page.locator('.compare tr').evaluateAll((l) => l.map((r) => [...r.cells].map((c) => c.textContent)));
   expect(rows).toContainEqual(['Cycles per iteration or run', '4.00', '0.50']);
   expect(rows).toContainEqual(['Latency of one iteration or run', '11', '11']);

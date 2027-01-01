@@ -259,7 +259,8 @@ function renderAnswer(model, json) {
   markLimit(model.fromAsm ? [...limitRows(a)].map((k) => model.lines?.[k]) : []);
   // the same instructions keep the count that the user set, new ones do not have it
   const same = [current, kept].find((v) => v?.model.instructions.join() === model.instructions.join());
-  current = { name: model.instructions[0].split('\t').join(' '), cpu: cpuName, model, analysis: a, elements: same?.elements ?? 1 };
+  const more = model.instructions.length - 1;
+  current = { name: `${model.instructions[0].split('\t').join(' ')}${more ? ` and ${more} more` : ''}`, cpu: cpuName, model, analysis: a, elements: same?.elements ?? null };
   refreshCompare();
 }
 

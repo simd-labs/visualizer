@@ -66,8 +66,9 @@ the check of the model. A wrong value of the model that changes the answer shows
   it shows the candidates.
 - `Free capacity` is the count of dispatch slots and unit cycles that the code does
   not use. The instruction table shows how many more copies of each line fit.
-- `Compare with a change` keeps the result as A. The next run becomes B. Set the
-  elements per iteration to compare loops with different unroll factors.
+- `Compare with a change` keeps the result as A. The next run becomes B. For
+  other code, type the elements that one iteration of A and of B does: only then the page
+  says which one is faster.
 - The last section lists what the model leaves out and gives a `perf stat` command.
 
 The instruction table counts the cycles that each line waits for its operands and

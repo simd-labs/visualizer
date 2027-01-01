@@ -75,6 +75,10 @@ async function press(page, sel) {
   await front(page, sel);
   await page.locator(sel).click();
 }
+// the user says that one iteration of A and one of B do the same work
+async function sameWork(page) {
+  for (const v of ['A', 'B']) await page.getByLabel(`Elements per iteration of ${v}`).fill('1');
+}
 async function text(page, sel) {
   await front(page, sel);
   return (await page.locator(sel).innerText()).split('\n').join(' ');
@@ -192,7 +196,10 @@ const tasks = {
     await run(page, oneAccumulator);
     await press(page, '#keep');
     await run(page, fourAccumulators);
+    // both loops take 4 cycles, but the page does not say that they are equal
+    expect(await text(page, '#compare .verdict')).toBe('Which one is faster? How many elements (numbers of the input) does one iteration do? Type it for A and for B.');
     await page.getByLabel('Elements per iteration of A').fill('8');
+    expect(await text(page, '#compare .verdict')).toContain('Type it for A and for B.');
     await page.getByLabel('Elements per iteration of B').fill('32');
     expect(await text(page, '#compare .verdict')).toBe('B is faster: A needs 4.00 times the cycles of B for each element.');
     expect(await row(page, '.compare', 'Cycles per element')).toEqual(['Cycles per element', '0.500', '0.125']);
@@ -207,6 +214,7 @@ const tasks = {
     expect(await text(page, '#scope-body')).toContain('This loop has 1 inner branch. The model runs each line one time, so the lines on both sides of an inner branch count, and it never mispredicts. Its table gives 14 cycles');
     await press(page, '#keep');
     await run(page, withoutBranch, 'alderlake');
+    await sameWork(page);
     // the multiply chain needs 3 cycles, the branch version 1: a lead of 2 cycles, 2 / 14 = 14.29%
     expect(await text(page, '#compare .verdict')).toContain('A is faster: B needs 3.00 times the cycles of A for each iteration.');
     expect(await text(page, '#compare-body')).toContain('A loses its lead of 2.00 cycles when more than 14.29% of its iterations mispredict.');
@@ -327,12 +335,13 @@ const tasks = {
     expect((await row(page, '.instructions', '5')).at(-1)).toBe('1 with measured values, 11 in the model');
   },
 
-  async 'the elements belong to one text, a new text starts with 1'(page) {
+  async 'the elements belong to one text, a new text starts without them'(page) {
     await run(page, oneAccumulator);
     await press(page, '#keep');
     await run(page, fourAccumulators);
     await page.getByLabel('Elements per iteration of B').fill('4');
     await run(page, oneAccumulator);
+    await expect(page.getByLabel('Elements per iteration of B')).toHaveValue('');
     expect(await text(page, '#compare .verdict')).toContain('A and B take the same number of cycles for each iteration.');
   },
 
@@ -341,7 +350,7 @@ const tasks = {
     await press(page, '#keep');
     await press(page, '#alias-field');
     await ran(page);
-    expect(await row(page, '.compare', 'Code')).toEqual(['Code', 'movss (%rsi), %xmm0', 'movss (%rsi), %xmm0']);
+    expect(await row(page, '.compare', 'Code')).toEqual(['Code', 'movss (%rsi), %xmm0 and 4 more', 'movss (%rsi), %xmm0 and 4 more']);
     expect(await row(page, '.compare', 'Loads wait')).toEqual(['Loads wait for each earlier store', 'no', 'yes']);
   },
 
@@ -352,6 +361,7 @@ const tasks = {
     await press(page, '#keep');
     // 4 dependent divisions: the lead is more than the 14 cycles of a mispredicted branch
     await run(page, `loop:\n${'  vdivss %xmm1, %xmm0, %xmm0\n'.repeat(4)}  decq %rcx\n  jne loop`, 'alderlake');
+    await sameWork(page);
     expect(await text(page, '#compare-body')).toContain('A keeps its lead of 43.00 cycles, even when each inner branch mispredicts.');
   },
 
@@ -1212,7 +1222,7 @@ const defects = {
   'T2 the chain: in the editor, in the table and in the timeline': ['render.js', 'e.distance * n + e.to', 'e.to'],
   'the answer says in words why, and what can help': ['answer.js', "some('mov') &&", 'false &&'],
   'T3 the unused capacity, and the work that is free': ['answer.js', 'count(Math.max(0, of - used))', 'count(used)'],
-  'T4 1 or 4 accumulators: which is faster for each element, and why': ['answer.js', '(v) => v.analysis.cycles / v.elements', '(v) => v.analysis.cycles'],
+  'T4 1 or 4 accumulators: which is faster for each element, and why': ['answer.js', 'v.analysis.cycles / (known ? v.elements : 1)', 'v.analysis.cycles'],
   'T5 a branch or no branch: the rate of mispredicted branches that decides': ['answer.js', '(100 * lead) / penalty', '(100 * penalty) / lead'],
   'T6 the same loop on two CPUs': ['render.js', 'kept = current;', 'kept = current; Object.defineProperty(kept, "cpu", { get: () => cpu.value });'],
   'T7 what the model leaves out, and the command that measures it': ['answer.js', 'writeText(text)', "writeText('')"],
@@ -1226,7 +1236,7 @@ const defects = {
   'the lines of code from gcc, which has other names than llvm-mca': ['render.js', 'json.CodeRegions[0].LoopBoundsView.Lines', 'null'],
   'the free capacity: no value below 0, and each name one time': ['answer.js', '!shown.has(model.units[u].name)', '!seen.has(u)'],
   'the copies that fit use the measured cycles of an instruction': ['answer.js', 'roomFor(a, k, measured)', 'roomFor(a, k)'],
-  'the elements belong to one text, a new text starts with 1': ['render.js', 'same?.elements ?? 1', 'current?.elements ?? 1'],
+  'the elements belong to one text, a new text starts without them': ['render.js', 'same?.elements ?? null', 'current?.elements ?? null'],
   'the comparison shows the code and the memory order of A and B': ['answer.js', 'if (A.analysis.alias !== B.analysis.alias)', 'if (false)'],
   'inner branches: a lead that they cannot use up, and the last branch closes the loop': ['answer.js', 'if (lead >= inner * penalty)', 'if (false)'],
   'a chain through memory needs the option, and the page offers it': ['render.js', "alias.checked ? ['-noalias=false']", "alias.checked ? ['-noalias=true']"],
