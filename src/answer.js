@@ -56,9 +56,10 @@ const stepsOf = (chain) => chain.map((e, i) => ({ ...e, cycles: stepCycles(chain
 function evidence(bound, a, model) {
   if (bound.kind === 'dispatch') {
     const text = `${plural(+a.uops.toFixed(2), 'micro-op')}, ${a.width} slots each cycle.`;
-    if (!a.measuredWidth || a.measuredWidth === a.width) return text;
-    const [low, high] = a.measuredWidth < a.width ? ['low', 'high'] : ['high', 'low'];
-    return `${text} The CPU has ${a.measuredWidth} (measured with nop): this bound can be too ${low}, and the free capacity too ${high}.`;
+    if (!a.measuredWidth || a.measuredWidth === a.width || !a.info.length) return text;
+    if (a.measuredWidth > a.width) return `${text} The CPU has ${a.measuredWidth} (measured with nop): this bound can be too high, and the free capacity too low.`;
+    const slots = slotsOf(a, model);
+    return `${text} The CPU has ${a.measuredWidth} (measured with nop), and ${plural(slots, 'instruction')} ${slots === 1 ? 'takes' : 'take'} one or more each: at least ${num(slots / a.measuredWidth)} cycles. The free capacity can be too high.`;
   }
   if (bound.kind === 'ports') {
     if (!bound.cycles) return 'No unit has work.';
@@ -131,6 +132,15 @@ function helpText(bound, a, model) {
   return `If this adds up a total (a sum, a product, a minimum), unroll the loop ${copies} times, give each copy its own total, and combine the totals after the loop (rounding can change). If not, use fewer or faster instructions in this chain.`;
 }
 
+// what the code still needs without its limits, also on a CPU with fewer slots than the model
+function nextOf(a, model) {
+  const next = nextBound(a);
+  const cycles = a.measuredWidth && !a.limits.some((l) => l.kind === 'dispatch') ? measuredDispatch(a, model) : 0;
+  return cycles > next.cycles ? { kind: 'dispatch', cycles } : next;
+}
+// another chain or unit set takes as long as the one that limits the code
+const equal = (a, next) => next.second && next.cycles >= a.cycles - 1e-6;
+
 // the answer in words: why, and what can help
 function plainWords(a, model) {
   if (!a.complete || inModelOnly(a)) return [];
@@ -140,7 +150,7 @@ function plainWords(a, model) {
   const first = ['dispatch', 'ports', 'latency'].map((kind) => bounds.find((b) => b.kind === kind)).find(Boolean);
   return [
     el('p', { className: 'why-text' }, bounds.map((b) => whyText(b, a, model)).join(' ')),
-    el('p', { className: 'help-text' }, el('b', { textContent: 'What can help: ' }), `${bounds.length > 1 ? 'these limits must go together, one alone gives nothing. ' : ''}${helpText(first, a, model)}`),
+    el('p', { className: 'help-text' }, el('b', { textContent: 'What can help: ' }), `${bounds.length > 1 || equal(a, nextOf(a, model)) ? 'These limits must go together, one alone gives nothing. ' : ''}${helpText(first, a, model)}`),
   ];
 }
 
@@ -179,24 +189,25 @@ export function renderHeadline(a, model) {
   }
   if (inModelOnly(a)) {
     const { to, register } = a.bounds[0].broken;
-    const next = nextBound(a);
+    const next = nextOf(a, model);
     p.append(a.measuredCpu ? 'This limit is not real: the hardware breaks' : 'This limit is very likely not real: the CPUs with a measured value break',
       ` the chain at ${named(model, to)}, because the result is the same for each value of ${register}.`);
     if (next.cycles) p.append(` The next bound is ${num(next.cycles)} cycles (${nameOf(next)}).`);
     p.append(' The cycles and the free capacity on this page are too high.');
   } else if (a.limits.length) {
-    const next = nextBound(a);
+    const next = nextOf(a, model);
     const what = next.second ? { latency: 'another dependency chain', ports: 'other execution units' }[next.kind] : nameOf(next);
     const gain = num(a.cycles / next.cycles);
     p.append(next.cycles
-      ? next.second && next.cycles >= a.cycles - 1e-6
-        ? `${next.kind === 'latency' ? 'Another dependency chain takes as long' : 'Other execution units are as busy'}: a change of one alone does not make the ${codeWord(a)} faster.`
+      ? equal(a, next)
+        ? `${next.kind === 'latency' ? 'Another dependency chain takes as long' : 'Other execution units are as busy'}.`
         : `Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`
       : `The model has no other bound for this ${codeWord(a)}.`);
   }
+  const which = a.alone ? `one ${per(a)} alone` : `the first ${per(a)}`;
   const figures = el('div', { className: 'figures' },
     figure(num(a.cycles), ` cycles per ${per(a)} in the model${warmUp(a) && `, ${warmUp(a)}`}`),
-    figure(a.latency ?? 'unknown', `${a.latency === null ? '' : a.latency === 1 ? ' cycle' : ' cycles'} latency of ${a.alone ? `one ${per(a)} alone` : `the first ${per(a)}`}`, a.block ? '' : 'is-second'));
+    figure(a.latency ?? 'unknown', a.latency === null ? ` latency of ${which}` : ` ${a.latency === 1 ? 'cycle' : 'cycles'} from start to end of ${which} (latency)`, a.block ? '' : 'is-second'));
   return [figures, ...plainWords(a, model), p, ...(a.serial ? [serialLine(a, model)] : [])];
 }
 
@@ -225,7 +236,7 @@ export function renderBounds(a, model) {
     ? `All cycles / all ${per(a)}s, the warm-up is included.`
     : !a.settled || !a.complete
       ? `Mean of ${span}, the warm-up can be a part of it.`
-      : `Mean of ${span}, after the warm-up.${a.steady.period === null ? ' They do not repeat exactly.' : ''}`);
+      : `Mean of ${span}, after the warm-up.${a.steady.period === null ? ' They do not repeat exactly.' : ''} ${num(model.instructions.length / a.cycles)} instructions in each cycle (IPC).`);
   return t;
 }
 
@@ -302,6 +313,9 @@ const MATTERS = 1.1; // a smaller change of the answer is no reason to look at t
 const BRANCHES = new Set('cbz cbnz tbz tbnz beq bne blt bge bltu bgeu beqz bnez blez bgez bltz bgtz bgt ble bgtu bleu'.split(' '));
 const JUMPS = new Set(['j', 'jal', 'jalr', 'jr', 'jmp', 'jmpq', 'b', 'br']);
 const isBranch = (m) => BRANCHES.has(m) || m.startsWith('b.') || (m.startsWith('j') && !JUMPS.has(m));
+// The dispatch bound with the measured width: each instruction takes a slot, only a jump can share the one before it.
+const slotsOf = (a, model, timed = () => false) => model.instructions.filter((text, k) => !isBranch(mnemonicOf(text)) && (a.info[k]?.NumMicroOpcodes || timed(k))).length;
+const measuredDispatch = (a, model, timed) => Math.max(slotsOf(a, model, timed) / a.measuredWidth, dispatchBound(a.info.map((e) => e.NumMicroOpcodes), Math.max(a.width, a.measuredWidth)));
 // conditional branches; in a loop only the ones before the last branch, which closes it
 function innerBranches(model) {
   const names = model.instructions.map(mnemonicOf);
@@ -376,12 +390,8 @@ export function modelCheck(ann, model) {
   const newChain = latencyBound(a.edges.length, steps);
   const uses = measuredUses(ann, model);
   const newPorts = portBound(uses);
-  // each instruction takes a slot, only a jump can share the one before it
   const timed = (k) => ann.rows[k].ref?.kind === 'measured' && ann.rows[k].ref.rthroughput > 0;
-  const slots = model.instructions.filter((_, k) => !isBranch(name(k)) && (a.info[k].NumMicroOpcodes || timed(k))).length;
-  const newDispatch = a.measuredWidth
-    ? Math.max(slots / a.measuredWidth, dispatchBound(a.info.map((e) => e.NumMicroOpcodes), Math.max(a.width, a.measuredWidth)))
-    : dispatch.cycles;
+  const newDispatch = a.measuredWidth ? measuredDispatch(a, model, timed) : dispatch.cycles;
   const before = Math.max(chain.cycles, ports.cycles, dispatch.cycles);
   // a loop has one taken branch, and that is one cycle: no correction goes below it
   const after = Math.max(newChain.cycles, newPorts.cycles, newDispatch, a.block ? 0 : Math.min(before, 1));

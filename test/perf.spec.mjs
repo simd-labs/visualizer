@@ -173,7 +173,8 @@ const tasks = {
     // two limits: the units, which are harder to change than the chain, give the advice
     const both = await words(fourAccumulators);
     expect(both[0]).toMatch(/^FP4 and FP5 are busy all the time: .* waits for its own result from the iteration before: 4 cycles, through ymm\d\.$/);
-    expect(both[1]).toMatch(/^What can help: these limits must go together, one alone gives nothing\. Use fewer loads and stores/);
+    expect(both[1]).toMatch(/^What can help: These limits must go together, one alone gives nothing\. Use fewer loads and stores/);
+    expect(await text(page, '#headline .limit')).toBe('Limits: execution units and dependency chain. Another dependency chain takes as long.');
   },
 
   async 'T3 the unused capacity, and the work that is free'(page) {
@@ -287,7 +288,10 @@ const tasks = {
   async 'the dispatch row shows the width that a nop measured'(page) {
     const nops = `loop:\n${'  nop\n'.repeat(22)}  decq %rcx\n  jne loop`;
     await run(page, nops, 'skylake');
-    expect(await cells(page, '.bounds')).toContainEqual(['Dispatch limit', '4.00', '', '24 micro-ops, 6 slots each cycle. The CPU has 4 (measured with nop): this bound can be too low, and the free capacity too high.']);
+    expect(await cells(page, '.bounds')).toContainEqual(['Dispatch limit', '4.00', '', '24 micro-ops, 6 slots each cycle. The CPU has 4 (measured with nop), and 23 instructions take one or more each: at least 5.75 cycles. The free capacity can be too high.']);
+    // also the next bound after another limit has these slots
+    await run(page, shuffles, 'skylake');
+    expect(await text(page, '#headline .limit')).toBe('Limit: execution units. Without it the loop still needs 1.50 cycles (dispatch): at most 3.33 times faster.');
     // both have 6
     await run(page, nops, 'alderlake');
     expect((await row(page, '.bounds', 'Dispatch')).at(-1)).toBe('1 micro-op, 6 slots each cycle.');
@@ -533,7 +537,7 @@ const tasks = {
   async 'in one column a long code leaves room, and Run brings the answer into the window'(page) {
     await page.setViewportSize({ width: 390, height: 844 });
     await run(page, oneAccumulator + '\n  nop'.repeat(80));
-    await expect(page.locator('#headline')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#headline')).toBeInViewport({ ratio: 0.99 }); // a scroll ends at a full pixel
     expect((await place(page, '#asm')).h).toBeLessThanOrEqual(422);
   },
 

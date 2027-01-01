@@ -65,7 +65,7 @@ test('the select follows the text, and a choice stays while its entry does', asy
 test('a change of the select runs again: two figures and the words of a block and of a loop', async ({ page }) => {
   const errors = await open(page);
   await run(page, block);
-  expect(await figures(page)).toEqual(['0.50 cycles per run in the model', '11 cycles latency of one run alone']);
+  expect(await figures(page)).toEqual(['0.50 cycles per run in the model', '11 cycles from start to end of one run alone (latency)']);
   await expect(page.locator('#evidence .path')).toHaveText('Latency: the longest path takes 11 cycles, vfmadd231ps (line 1) 11 cycles. Dispatch and units add no cycles.');
   await expect(page.locator('#headline .serial')).toHaveText('If each run needs the result of the run before it, as in a loop: at least 4.00 cycles per run, through vfmadd231ps (line 1).');
   await expect(page.locator('.bounds caption')).toHaveText('The block needs at least this many cycles per run');
@@ -80,7 +80,7 @@ test('a change of the select runs again: two figures and the words of a block an
 
   await select(page).selectOption('All lines, as a loop body');
   await expect(page.locator('#headline')).toContainText('cycles per iteration', { timeout: 60000 });
-  expect(await figures(page)).toEqual(['4.00 cycles per iteration in the model', '11 cycles latency of one iteration alone']);
+  expect(await figures(page)).toEqual(['4.00 cycles per iteration in the model', '11 cycles from start to end of one iteration alone (latency)']);
   await expect(page.locator('#headline .serial')).toHaveCount(0);
   await expect(page.locator('#flow-legend')).toContainText('iteration:mnemonic:line');
   await expect(page.locator('#scope-body')).toContainText('The same model on the command line:');
@@ -99,7 +99,7 @@ test('the latency is from a run of one iteration: no later one takes the divider
   await run(page, 'vdivsd %xmm1, %xmm2, %xmm3\nvdivsd %xmm3, %xmm4, %xmm5\n');
   // as a loop body: iteration 0 of the 100 takes 28 here
   await select(page).selectOption('All lines, as a loop body');
-  await expect(page.locator('#headline .cycles').nth(1)).toHaveText('26 cycles latency of one iteration alone', { timeout: 60000 });
+  await expect(page.locator('#headline .cycles').nth(1)).toHaveText('26 cycles from start to end of one iteration alone (latency)', { timeout: 60000 });
 });
 
 test('a loop in the middle of a function: its lines only, with the numbers of the editor', async ({ page }) => {
@@ -128,7 +128,7 @@ test('A and B have a latency row, and the verdict stays on the throughput', asyn
 test('a JSON file is a loop, and its latency comes from iteration 0', async ({ page }) => {
   await open(page);
   await page.locator('#file').setInputFiles('test/fixtures/znver4-i100.json');
-  await expect(page.locator('#headline .cycles').nth(1)).toHaveText(/^\d+ cycles latency of the first iteration$/);
+  await expect(page.locator('#headline .cycles').nth(1)).toHaveText(/^\d+ cycles from start to end of the first iteration \(latency\)$/);
   // a timeline that was cut before the end of iteration 0
   await page.locator('#file').setInputFiles('test/fixtures/skylake-idivq.json');
   await expect(page.locator('#headline .cycles').nth(1)).toHaveText('unknown latency of the first iteration');
@@ -142,7 +142,7 @@ test('a new CPU runs the assembly again, but only when there is an answer', asyn
   await run(page, loop);
   expect((await figures(page))[0]).toBe('5.00 cycles per iteration in the model');
   await page.locator('#cpu').selectOption('znver4');
-  await expect.poll(() => figures(page), { timeout: 60000 }).toEqual(['4.00 cycles per iteration in the model', '11 cycles latency of one iteration alone']);
+  await expect.poll(() => figures(page), { timeout: 60000 }).toEqual(['4.00 cycles per iteration in the model', '11 cycles from start to end of one iteration alone (latency)']);
 });
 
 test('a layout that was saved with the old name of the pane stays', async ({ page }) => {

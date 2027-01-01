@@ -463,7 +463,7 @@ const defects = {
   'simdref check: the measured values can make another chain the slowest one': ['a.edges.flatMap((enter, from) => (', 'a.edges.flatMap((enter, from) => (!chain.chain.includes(enter) ? [] : ', 'answer.js'],
   'simdref check: a step without a measured value has a name': ['return missing || ', 'return ', 'answer.js'],
   'simdref check: a form with a mask has the mask as operand 1': ["form[1] === 'k'", 'false', 'answer.js'],
-  'simdref check: the measured width counts for a dispatch limit': ['slots / a.measuredWidth', 'slots / a.width', 'answer.js'],
+  'simdref check: the measured width counts for a dispatch limit': ['timed) / a.measuredWidth', 'timed) / a.width', 'answer.js'],
   'simdref check: a carry that inc or dec keeps can make a longer chain': [' || brokenCarry(a, model)) return', ') return', 'answer.js'],
   'simdref check: a call or a return has the cost of its target': ["['j', 'call', 'ret']", "['j']", 'answer.js'],
   'simdref check: the path from the load is not on the chain': ['address.includes(register)', 'true', 'answer.js'],

@@ -49,7 +49,7 @@ the check of the model. A wrong value of the model that changes the answer shows
 
 - `Cycles per iteration` (or per run) is the throughput: the mean distance between retired
   iterations after the warm-up. The headline names the limit and what the code still needs without it.
-- `Cycles latency` is one iteration (or run) alone, from its first issue to its last result.
+- `Cycles from start to end` is the latency of one iteration (or run) alone, from its first issue to its last result.
   For a JSON file it is the first iteration, which shares the units with the next ones.
   The page names the longest path of dependencies inside one iteration, and the cycles that
   dispatch and units add to it.
