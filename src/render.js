@@ -73,7 +73,6 @@ const emptyLabel = document.getElementById('empty-label');
 const themeBtn = document.getElementById('theme-toggle');
 const alias = document.getElementById('alias');
 let shownModel = null;
-let noticeBase = ''; // the timeline note's fixed part; renderTimeline appends the visible range
 // the default CPU is znver4, so the box starts with the x86 example; the user presses Run
 newText(EXAMPLES.x86_64);
 
@@ -144,7 +143,7 @@ function refreshRunBtn() {
   // the card mirrors the button: no "press Run" while Run is disabled
   if (mcaFailed) emptyLabel.textContent = 'llvm-mca failed to load. Drop a .s or llvm-mca JSON file on the page instead.';
   else if (!mcaReady) emptyLabel.textContent = 'Paste assembly or drop a .s file; Run starts once llvm-mca is ready.';
-  else emptyLabel.textContent = 'Paste assembly and press Run, or drop a .s or llvm-mca JSON file on the page.';
+  else emptyLabel.textContent = 'To start, press Run. For your own code, paste assembly or drop a .s or llvm-mca JSON file on the page.';
 }
 refreshRunBtn(); // the loading state must be right before the first progress tick
 
@@ -194,15 +193,9 @@ function show(model, json) {
       ? `llvm-mca's cycle cap (default 80) cut the timeline. ${why}`
       : `llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. ${why}`;
     const pass = per(model.analysis);
-    const range = model.iters === 0 ? `no ${pass}s` : `${pass}s 0-${model.iters - 1}`;
-    noticeBase = `Showing ${range} of ${model.total}. Rows past the box: scroll it.`;
-    notice.textContent = noticeBase;
-    // the cap details sit collapsed so the chart stays near its heading; a
-    // scrollbar-covered chart box keeps the rest of the iteration:mnemonic:line rows reachable
-    noticeMore.replaceChildren(
-      noticeMore.firstElementChild,
-      cap + " The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
-    );
+    notice.textContent = `Shows ${model.iters === 0 ? `no ${pass}s` : `${pass}s 0 to ${model.iters - 1}`} of ${model.total}.`;
+    // the cap details sit collapsed so the chart stays near its heading
+    noticeMore.replaceChildren(noticeMore.firstElementChild, `${cap} The rest are not in the data.`);
   }
   err.hidden = true;
   empty.hidden = true;
@@ -462,11 +455,6 @@ codeSelect.addEventListener('change', () => {
 });
 // the selected CPU's example; before cpus.json loads, the default znver4's
 const selectedExample = () => exampleFor(cpu.selectedOptions[0]?.dataset.triple ?? 'x86_64');
-document.getElementById('example').addEventListener('click', () => {
-  newText(selectedExample());
-  refreshAsmCaption();
-  requestAsm();
-});
 // A CPU change swaps in its architecture's example, unless the box holds the user's own asm.
 // An answer for the CPU before it must not stay beside the new name.
 cpu.addEventListener('change', () => {
@@ -694,10 +682,6 @@ const roomNow = () => {
 
 function renderTimeline(model, host, scroll = [0, 0]) {
   host.textContent = '';
-  const stats = document.getElementById('run-stats');
-  stats.hidden = false;
-  // short on purpose: it shares the heading's line down to 800px
-  stats.textContent = `With the warm-up: ${(model.summary.TotalCycles / model.summary.Iterations).toFixed(2)} c/${model.analysis.block ? 'run' : 'iter'}, IPC ${model.summary.IPC.toFixed(2)}`;
   if (model.rows.length === 0) {
     host.textContent = 'No instruction retired within the cycle cap, so there is no timeline to draw. Raise the cycle limit when producing the JSON.';
     renderBusy(model);
@@ -778,19 +762,6 @@ function renderTimeline(model, host, scroll = [0, 0]) {
   renderWaitCol(model, cellH);
   renderBusy(model);
   updateScrollCue(host);
-  notice.textContent = noticeBase;
-  // rows past the box's height need a scroll; the note names the range in view
-  if (host.scrollHeight > host.clientHeight + 1 && model.rows.length) {
-    const r = host.getBoundingClientRect();
-    const instrs = model.instructions.length;
-    const ys = [...host.querySelectorAll('svg text.row')].map((t) => t.getBoundingClientRect());
-    const firstIdx = ys.findIndex((b) => b.bottom > r.top);
-    let lastIdx = ys.length - 1;
-    while (lastIdx >= 0 && ys[lastIdx].bottom > r.bottom + 0.5) lastIdx--;
-    if (firstIdx >= 0 && lastIdx >= firstIdx) {
-      notice.textContent = noticeBase + ` Box shows ${Math.floor(firstIdx / instrs)}-${Math.floor(lastIdx / instrs)}.`;
-    }
-  }
 }
 
 // The chain that limits the loop: one step for each result, along its latency
@@ -1602,7 +1573,7 @@ const list = new Intl.ListFormat('en-GB'); // a, b and c
 const waitText = (model, w) => `for ${list.format(w.registers)} from ${rowLabel(model, w.from)}, ${w.started ? `and can start in ${cycles(w.left)}` : 'which has not started'}`;
 function tokenText(model, t) {
   if (t.stage === 'execute') {
-    const place = t.units.length ? `Runs on ${t.units.map((u) => unitName(model, u)).join(', ')}.` : 'Left its unit, and its result is not ready yet.';
+    const place = t.units.length ? `Runs on ${t.units.map((u) => unitName(model, u)).join(', ')}.` : 'Still runs, but its unit is free for the next one.';
     return [place, `Done in ${cycles(model.rows[t.row].executed - flowNow.cycle)}.`];
   }
   if (flowNow.waits.some((w) => w.to === t.row)) return []; // waitLines has the reason

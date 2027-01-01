@@ -72,15 +72,14 @@ test('one busy bar per unit, and each percent matches the unit\'s issue events w
   });
 });
 
-for (const [file, cpi] of [['examples/reduction-1acc.s', '3.10'], ['examples/reduction-16acc.s', '8.12']]) {
-  test(`${file}: the header shows cycles per iteration ${cpi} at 100 iterations`, async ({ page }) => {
+for (const [file, ipc] of [['examples/reduction-1acc.s', '1.33'], ['examples/reduction-16acc.s', '2.38']]) {
+  test(`${file}: the details show ${ipc} instructions in each cycle`, async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#run')).toBeEnabled({ timeout: 120000 });
     await page.locator('#cpu').selectOption(FIXED);
     await page.locator('#file').setInputFiles(file);
     await expect(page.locator('#run')).toHaveText('Run', { timeout: 120000 });
-    await expect(page.locator('#run-stats')).toContainText(`${cpi} c/iter`);
-    await expect(page.locator('#run-stats')).toContainText('IPC');
+    await expect(page.locator('.bounds')).toContainText(`${ipc} instructions in each cycle (IPC)`);
   });
 }
 

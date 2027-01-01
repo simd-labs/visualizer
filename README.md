@@ -37,8 +37,7 @@ Run starts it. A change of CPU puts in the example for that CPU's architecture
 (AArch64 AdvSIMD, RV64I), unless the box holds the user's own asm. After the first
 run, a change of CPU or `Code` runs again. When the registers of the code belong to another
 architecture than the CPU, Run changes the CPU and says so. An edit makes the results pale
-until the next Run. The empty page's button runs the selected
-CPU's example. A header button switches light and dark mode; the choice is kept in
+until the next Run. A header button switches light and dark mode; the choice is kept in
 localStorage, and without one the page follows the system setting.
 
 ### The answer

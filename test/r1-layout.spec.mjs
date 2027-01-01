@@ -143,7 +143,6 @@ test('timeline cap notice does not name command-line flags', async ({ page }) =>
   await runExample(page);
   const notice = await page.locator('#notice').textContent();
   expect(notice).toContain('of 100');
-  expect(notice).toContain('scroll');
   expect(notice).not.toMatch(/-timeline-max|Rerun|flag/);
 });
 

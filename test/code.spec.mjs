@@ -69,8 +69,7 @@ test('a change of the select runs again: two figures and the words of a block an
   await expect(page.locator('#evidence .path')).toHaveText('Latency: the longest path takes 11 cycles, vfmadd231ps (line 1) 11 cycles. Dispatch and units add no cycles.');
   await expect(page.locator('#headline .serial')).toHaveText('If each run needs the result of the run before it, as in a loop: at least 4.00 cycles per run, through vfmadd231ps (line 1).');
   await expect(page.locator('.bounds caption')).toHaveText('The block needs at least this many cycles per run');
-  await expect(page.locator('#run-stats')).toContainText('c/run');
-  await expect(page.locator('#notice')).toContainText('Showing runs 0-9 of 100.');
+  await expect(page.locator('#notice')).toHaveText('Shows runs 0 to 9 of 100.');
   await expect(page.locator('#scope-body')).toContainText('in a loop that gives each run independent inputs');
   await expect(page.locator('#scope-body')).toContainText('Stock llvm-mca has no option for independent runs');
   await expect(page.locator('#flow-legend')).toContainText('run:mnemonic:line (run 0 is the first pass through the block');

@@ -32,7 +32,6 @@ const rowsInBox = () => {
     drawnIters: iters.size,
     visByIter: visByIter.size,
     clientH: tl.clientHeight,
-    note: document.getElementById('notice').textContent,
   };
 };
 
@@ -50,7 +49,6 @@ for (const [w, h] of [[1920, 1080]]) {
     await page.setViewportSize({ width: w, height: h });
     await runExample(page);
     await maximize(page);
-    await expect(page.locator('#notice'), 'the note follows the pane, with no "Box shows" append').not.toContainText('Box shows');
     const m = await page.evaluate(rowsInBox);
     expect(m.drawn, 'rows drawn').toBe(60);
     expect(m.visByIter, `iterations visible ${m.visByIter} of ${m.drawnIters}`).toBe(m.drawnIters);
@@ -94,7 +92,6 @@ test('more rows than fit: the box scrolls and the note names the visible range',
     return {
       scrollH: tl.scrollHeight,
       clientH: tl.clientHeight,
-      note: document.getElementById('notice').textContent,
       cueDown: wrap.classList.contains('cue-down'),
       hintVisible: getComputedStyle(hint).opacity === '1',
       bottomFade: getComputedStyle(wrap, '::after').backgroundImage.includes('gradient'),
@@ -108,8 +105,6 @@ test('more rows than fit: the box scrolls and the note names the visible range',
     Math.min(...[...document.querySelectorAll('#timeline svg text.row')].map((t) => +t.getAttribute('font-size')))
   );
   expect(font, 'row label size').toBeGreaterThanOrEqual(12);
-  const shown = /Box shows (\d+)-(\d+)/.exec(m.note);
-  expect(shown, `note "${m.note}"`).toBeTruthy();
   // scroll to the bottom: the cue hides
   const after = await page.evaluate(() => {
     const box = document.getElementById('timeline');

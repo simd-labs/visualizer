@@ -60,7 +60,7 @@
 
   <div class="results">
     <p id="error" role="alert" hidden></p>
-    <p id="empty" class="panel"><span id="empty-label">Paste an assembly loop and press Run, or drop a .s or llvm-mca JSON file on the page.</span> <button id="example" class="btn" type="button">Run an example loop</button></p>
+    <p id="empty" class="panel"><span id="empty-label">Paste assembly or drop a .s file; Run starts once llvm-mca is ready.</span></p>
 
     <main id="out" hidden>
       <section id="compare" class="panel" data-pane="A and B" aria-labelledby="h-compare" hidden>
@@ -99,7 +99,7 @@
         <div id="flow"></div>
         <details id="flow-legend-fold" open>
         <summary>Key</summary>
-        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>an instruction, <span class="per">iteration</span>:mnemonic:line (<span class="per">iteration</span> 0 is the first pass through the <span class="code-word">loop</span>)</span><span><i class="swatch-limit"></i>an instruction that makes the limit, as in the editor</span><span><i class="swatch-shared"></i>the same instruction on a second unit</span><span><i class="swatch-latency"></i>left its unit, the result is not ready yet</span><span><i class="swatch-progress"></i>the part of its time that is over</span><span>point at an instruction to read what it waits for, and click it to keep the text</span></p>
+        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>an instruction, <span class="per">iteration</span>:mnemonic:line (<span class="per">iteration</span> 0 is the first pass through the <span class="code-word">loop</span>)</span><span><i class="swatch-limit"></i>an instruction that makes the limit, as in the editor</span><span><i class="swatch-shared"></i>the same instruction on a second unit</span><span><i class="swatch-latency"></i>still runs, but its unit is free for the next one</span><span><i class="swatch-progress"></i>the part of its time that is over</span><span>point at an instruction to read what it waits for, and click it to keep the text</span></p>
         </details>
         <div id="flow-card" aria-hidden="true" hidden></div>
       </section>
@@ -115,8 +115,8 @@
         <div id="timeline-head">
           <p id="notice" hidden></p>
           <details id="notice-more" hidden><summary>Why is it cut?</summary></details>
-          <!-- the swatch list comes first; render.js prepends it, then the run stats sit on the float's right -->
-          <p id="legend" class="legend"><span id="run-stats" hidden></span><span id="chain-key" hidden><span class="swatch-chain"></span>the chain that limits the <span class="code-word">loop</span></span><span><span class="swatch-cursor"></span>the cycle of the CPU flow</span></p>
+          <!-- render.js puts the swatch list first -->
+          <p id="legend" class="legend"><span id="chain-key" hidden><span class="swatch-chain"></span>the chain that limits the <span class="code-word">loop</span></span><span><span class="swatch-cursor"></span>the cycle of the CPU flow</span></p>
         </div>
         <div class="scroll-wrap"><div id="timeline" class="scroll"></div><div id="wait-col" hidden></div><span class="scroll-hint" hidden>scroll</span></div>
         <details id="busy-fold">

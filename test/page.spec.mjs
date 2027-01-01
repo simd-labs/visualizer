@@ -263,14 +263,11 @@ test('znver4-i100: the notice is visible and names the shown range', async ({ pa
   const errors = await open(page, 'picker', 'znver4-i100.json');
   await expect(page.locator('#out')).toBeVisible();
   await expect(page.locator('#notice')).toBeVisible();
-  // the row range append is round-2's; the rest of the note is stable text
-  await expect(page.locator('#notice')).toContainText(
-    'Showing iterations 0-9 of 100. Rows past the box: scroll it.'
-  );
+  await expect(page.locator('#notice')).toHaveText('Shows iterations 0 to 9 of 100.');
   // the cap details sit collapsed below the one-line note
   await expect(page.locator('#notice-more')).toBeVisible();
   await expect(page.locator('#notice-more')).toContainText(
-    "llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
+    "llvm-mca's iteration cap (default 10) or cycle cap (default 80) cut the timeline. The file does not say which. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data."
   );
   await expect(page.locator('#notice-more')).not.toHaveJSProperty('open', true);
   await expect(page.locator('#timeline svg text.row')).toHaveCount(40);
@@ -281,11 +278,9 @@ test('znver4-cap18: the notice is visible and names the shown range', async ({ p
   const errors = await open(page, 'drop', 'znver4-cap18.json');
   await expect(page.locator('#out')).toBeVisible();
   await expect(page.locator('#notice')).toBeVisible();
-  await expect(page.locator('#notice')).toHaveText(
-    'Showing iterations 0-3 of 10. Rows past the box: scroll it.'
-  );
+  await expect(page.locator('#notice')).toHaveText('Shows iterations 0 to 3 of 10.');
   await expect(page.locator('#notice-more')).toContainText(
-    "llvm-mca's cycle cap (default 80) cut the timeline. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
+    "llvm-mca's cycle cap (default 80) cut the timeline. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data."
   );
   await expect(page.locator('#timeline svg text.row')).toHaveCount(17);
   expect(errors).toEqual([]);
@@ -359,12 +354,10 @@ test('skylake-idivq: a cap that cuts the first row shows a message, not a broken
   await expect(page.locator('#timeline')).toHaveText(
     'No instruction retired within the cycle cap, so there is no timeline to draw. Raise the cycle limit when producing the JSON.'
   );
-  await expect(page.locator('#notice')).toHaveText(
-    'Showing no iterations of 3. Rows past the box: scroll it.'
-  );
+  await expect(page.locator('#notice')).toHaveText('Shows no iterations of 3.');
   // the cap details sit collapsed below the one-line note
   await expect(page.locator('#notice-more')).toContainText(
-    "llvm-mca's cycle cap (default 80) cut the timeline. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data. Rows past the box's height are still reachable: the chart box has a scrollbar, scroll it for the later iteration:mnemonic:line rows."
+    "llvm-mca's cycle cap (default 80) cut the timeline. A cut like this comes from a JSON file produced with lower limits. The rest are not in the data."
   );
   expect(await page.locator('svg[width*="Infinity"], svg[height*="Infinity"]').count()).toBe(0);
   expect(errors).toEqual([]);
@@ -818,7 +811,7 @@ test('the page asks for no iterations: the first run has 100', async ({ page }) 
   await expect(page.locator('input[type="number"]:visible')).toHaveCount(0);
   await page.locator('#asm').fill(readFixture('loop.s'));
   await page.locator('#run').click();
-  await expect(page.locator('#notice')).toHaveText('Showing iterations 0-9 of 100. Rows past the box: scroll it.', { timeout: 60000 });
+  await expect(page.locator('#notice')).toHaveText('Shows iterations 0 to 9 of 100.', { timeout: 60000 });
 });
 
 test('JSON with leading whitespace and a BOM renders as JSON', async ({ page }) => {
@@ -1084,7 +1077,7 @@ test('both themes: every stage pair is >= 3:1, or is told apart by its fill patt
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.locator('#example').click();
+  await page.locator('#run').click();
   await expect(page.locator('#flow svg')).toHaveCount(1, { timeout: 60000 });
   // the pairs luminance alone separates nowhere on a 3-slot ramp; they differ
   // by pattern (wait and done are hatched over the panel color) instead.
@@ -1138,7 +1131,7 @@ for (const theme of ['light', 'dark']) test(`${theme} mode: rendered flow elemen
   page.on('pageerror', (e) => errors.push(e.message));
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  await page.locator('#example').click();
+  await page.locator('#run').click();
   await expect(page.locator('#flow svg')).toHaveCount(1, { timeout: 60000 });
   // switch after rendering: the charts must redraw in the dark palette
   if (theme === 'dark') await page.locator('#theme-toggle').click();
@@ -1213,13 +1206,12 @@ for (const theme of ['light', 'dark']) test(`${theme} mode: rendered flow elemen
   expect(errors).toEqual([]);
 });
 
-test('the example-loop button fills the editor and renders results with no other input', async ({ page }) => {
+test('a new visit has an example in the editor, and Run renders its results with no other input', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await expect(page.locator('#empty')).toBeVisible();
-  // clickable while the WASM still loads: the run queues until it is ready
-  await page.locator('#example').click();
+  await page.locator('#run').click();
   await expect(page.locator('#asm')).toHaveValue(EXAMPLES.x86_64);
   await expect(page.locator('#out')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('#empty')).toBeHidden();
@@ -1236,7 +1228,7 @@ test('800px viewport: no page-level horizontal scroll, empty or with a full run'
   await page.goto('/');
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(await overflow()).toBeLessThanOrEqual(0);
-  await page.locator('#example').click();
+  await page.locator('#run').click();
   await expect(page.locator('#flow svg')).toHaveCount(1, { timeout: 60000 });
   await page.locator('details.panel').evaluate((d) => { d.open = true; });
   expect(await overflow()).toBeLessThanOrEqual(0);
@@ -1252,7 +1244,7 @@ test('1400px: flow token labels render at least 10px tall and inside their token
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto('/');
-  await page.locator('#example').click(); // the znver4 example loop
+  await page.locator('#run').click(); // the znver4 example loop
   await expect(page.locator('#flow svg')).toHaveCount(1, { timeout: 60000 });
   const mid = await page.evaluate(() => {
     const s = document.getElementById('flow-cycle');

@@ -60,13 +60,12 @@ test('timeline axis covers the last cycle and bars stay behind the last tick', a
 test('timeline caption and chart agree: visible range named, rest reachable by scroll', async ({ page }) => {
   await runExample(page);
   const notice = await page.locator('#notice').textContent();
-  expect(notice).toContain('scroll');
   const r = await page.evaluate(() => {
     const iters = new Set([...document.querySelectorAll('#timeline svg text.row')].map((t) => +/^(\d+):/.exec(t.textContent)[1]));
     const box = document.getElementById('timeline');
     return { maxIter: Math.max(...iters), minIter: Math.min(...iters), scrolls: box.scrollHeight > box.clientHeight };
   });
-  const m = /Showing iterations (\d+)-(\d+) of (\d+)/.exec(notice);
+  const m = /^Shows iterations (\d+) to (\d+) of (\d+)\.$/.exec(notice);
   expect(m).toBeTruthy();
   expect(r.minIter).toBe(+m[1]);
   expect(r.maxIter).toBe(+m[2]);

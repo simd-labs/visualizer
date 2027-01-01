@@ -105,7 +105,7 @@ export function buildModel(json) {
   return {
     resources: json.TargetInfo.Resources,
     instructions,
-    // SummaryView carries the run's IPC and total cycles, for the stats line
+    // for the total cycles of the run
     summary: region.SummaryView,
     iters: Math.floor(entries.length / n), // full iterations; a partial one is drawn but not counted
     total,
