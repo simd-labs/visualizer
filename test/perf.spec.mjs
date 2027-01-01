@@ -731,6 +731,18 @@ Object.assign(tasks, {
     for (const sel of ['#run', '#flow-play']) expect(await onScreen(page, sel), sel).toBe(true);
   },
 
+  async 'panes: in a narrow window the first layout gives the CPU flow the width that it needs'(page) {
+    await page.setViewportSize({ width: 1000, height: 768 });
+    await page.reload();
+    await run(page, `loop:\n  vmovups (%rdi,%rax,4), %ymm1\n  vmovups (%rsi,%rax,4), %ymm0\n  vpermilps $177, %ymm1, %ymm3\n  vpermilps $160, %ymm0, %ymm2\n  vpermilps $245, %ymm0, %ymm0
+  vmulps %ymm3, %ymm0, %ymm0\n  vfmaddsub132ps %ymm2, %ymm0, %ymm1\n  vmovups %ymm1, (%rdx,%rax,4)\n  addq $8, %rax\n  cmpq %rcx, %rax\n  jb loop`);
+    await front(page, '#flow');
+    await expect(page.locator('.flow-token').first()).toBeVisible();
+    await expect.poll(() => page.locator('#flow').evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
+    // with a narrow font the diagram also fits in less
+    expect(await page.locator('#flow-panel').evaluate((e) => e.clientWidth / innerWidth)).toBeGreaterThan(0.7);
+  },
+
   async 'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane'(page) {
     await arrange(page);
     await run(page, oneAccumulator);
@@ -1112,6 +1124,8 @@ Object.assign(tasks, {
     await expect.poll(() => list(win)).toBe(await list(page));
     await run(page, fourAccumulators);
     await expect(page.locator('.flow-unit').first()).not.toContainText('SKL');
+    await expect(page.locator('#flow-cycle')).not.toHaveValue('0');
+    await expect(win.locator('#flow-cycle')).toHaveValue(await page.locator('#flow-cycle').inputValue());
     await expect.poll(() => list(win)).toBe(await list(page));
     await page.locator('#theme-toggle').click();
     await expect(win.locator('html')).toHaveAttribute('data-theme', await page.locator('html').getAttribute('data-theme'));
@@ -1421,6 +1435,7 @@ const defects = {
   'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],
   'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline': ['../style.css', ', :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))', ''],
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
+  'panes: in a narrow window the first layout gives the CPU flow the width that it needs': ['layout.js', 'innerWidth < 1200 ? 26', 'innerWidth < 1200 ? 34'],
   'panes: the CPU flow shows all of its diagram, and the text follows the size of the pane': ['../style.css', '#flow svg { width: 100%; height: 100%;', '#flow svg {'],
   'panes: Waiting and Retire are one instruction wide, and the user can move their borders': ['flow-plan.js', 'side[id] ?? 0', '0'],
   'panes: the blocks of the CPU flow fill the height of the pane, and the user can move the borders between them': ['flow-plan.js', 'side[b.band] - b.h, side.cut', 'b.h, side.cut'],

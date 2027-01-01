@@ -215,7 +215,7 @@ function show(model, json) {
   // draw after unhiding: the timeline sizes its columns from the box's laid-out width
   renderTimeline(model, document.getElementById('timeline'));
   drawOpen();
-  drawAway?.(model, 0);
+  drawAway?.(model, +document.getElementById('flow-cycle').value);
   renderTables(model);
   renderSimdref(model, json);
   refreshAsmCaption();
@@ -1371,7 +1371,7 @@ function drawFlowBlocks(model) {
   host.scroll(scrollLeft, scrollTop);
 }
 
-// A multi-resource instruction gets one token, drawn on its first held unit that is not for memory,
+// A multi-resource instruction gets one token, drawn on the unit that does its work (mainUnit),
 // with data-units naming every held unit; each other held unit gets a hollow
 // marker with the same label. The text list below the diagram carries the
 // same set (with names), so nothing is only in the SVG. With `motion` (the
