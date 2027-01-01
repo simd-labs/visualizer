@@ -35,7 +35,9 @@ A loop is code with a jump back to a label. A block is code without such a jump.
 The page opens with an x86 SSE2 example loop for znver4 in the box (src/examples.js);
 Run starts it. A change of CPU puts in the example for that CPU's architecture
 (AArch64 AdvSIMD, RV64I), unless the box holds the user's own asm. After the first
-run, a change of CPU or `Code` runs again. The empty page's button runs the selected
+run, a change of CPU or `Code` runs again. When the registers of the code belong to another
+architecture than the CPU, Run changes the CPU and says so. An edit makes the results pale
+until the next Run. The empty page's button runs the selected
 CPU's example. A header button switches light and dark mode; the choice is kept in
 localStorage, and without one the page follows the system setting.
 

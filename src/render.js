@@ -4,7 +4,7 @@ import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
 import { analyze, limitRows } from './analysis.js';
-import { codeChoices, markLoop } from './code.js';
+import { archOfCode, codeChoices, markLoop } from './code.js';
 import { FLOW, KIND, SIZES, CH, markW, kindOf, bandName, planFlow, fitFlow } from './flow-plan.js';
 import { initLayout } from './layout.js';
 import { el, WRONG, modelCheck, renderHeadline, latencyLine, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
@@ -32,6 +32,7 @@ function refreshGutter() {
       gutter.appendChild(d);
     }
   }
+  gutter.style.width = `calc(${String(gutter.childElementCount).length}ch + 1rem)`;
   gutter.scrollTop = asm.scrollTop;
 }
 function highlightLine(line) {
@@ -76,12 +77,34 @@ let noticeBase = ''; // the timeline note's fixed part; renderTimeline appends t
 // the default CPU is znver4, so the box starts with the x86 example; the user presses Run
 newText(EXAMPLES.x86_64);
 
-// The caption names the example while the box holds one, unedited. A file
-// load is the user's own asm, so only direct edits and file loads hide it.
+// The text below the editor: the results are older than the code, Run changed the CPU, or the box
+// has an example without an edit.
+let switched = '';
 function refreshAsmCaption() {
+  const old = !out.hidden && !!shownModel?.fromAsm && asm.value !== shownModel.source;
   const isExample = Object.values(EXAMPLES).includes(asm.value);
-  asmCaption.hidden = !isExample;
-  if (isExample) asmCaption.textContent = `Example loop for ${cpu.value || 'the selected CPU'}. Edit it or paste your own.`;
+  asmCaption.textContent = old
+    ? 'The results are for the code before your edit. Press Run.'
+    : switched || (isExample ? `Example loop for ${cpu.value || 'the selected CPU'}. Edit it or paste your own.` : '');
+  asmCaption.hidden = !asmCaption.textContent;
+  asmCaption.classList.toggle('is-note', old || !!switched);
+  out.classList.toggle('is-old', old);
+}
+
+// Code for another architecture than the CPU: a usual CPU of that architecture takes its place.
+const USUAL = { x86_64: ['x86', 'znver4'], aarch64: ['AArch64', 'neoverse-v2'], riscv64: ['RISC-V', 'sifive-p670'] };
+function matchCpu() {
+  switched = '';
+  const arch = archOfCode(asm.value);
+  if (!arch || cpu.selectedOptions[0]?.dataset.triple.startsWith(arch)) return;
+  const [name, usual] = USUAL[arch];
+  cpu.value = usual;
+  switched = `The code is ${name}, so the CPU is now ${usual}.`;
+}
+
+// In one column the answer is below the editor, and it can be out of the window.
+function reveal(e) {
+  if (!docked() && e.getBoundingClientRect().bottom > innerHeight) e.scrollIntoView({ block: 'nearest' });
 }
 
 // Every load/run claims the generation counter synchronously, before its
@@ -102,6 +125,8 @@ function showError(e) {
   err.textContent = text;
   err.hidden = false;
   out.hidden = true;
+  refreshAsmCaption();
+  reveal(err);
   drawAway?.(null);
 }
 
@@ -192,6 +217,8 @@ function show(model, json) {
   drawAway?.(model, 0);
   renderTables(model);
   renderSimdref(model, json);
+  refreshAsmCaption();
+  if (model.fromAsm) reveal(document.getElementById('headline'));
 }
 // the static texts of index.html
 function showWords(model) {
@@ -345,6 +372,7 @@ async function runAsm() {
   refreshRunBtn();
   try {
     if (asm.value.trim() === '') throw new Error('Paste assembly or drop a .s file first');
+    matchCpu();
     const sel = cpu.selectedOptions[0];
     if (!sel) throw new Error('Pick a CPU first');
     const source = asm.value;
@@ -373,6 +401,7 @@ async function runAsm() {
     if (!json) return;
     const model = modelOf(json, source);
     model.fromAsm = true;
+    model.source = source;
     model.marked = marked !== source;
     const alone = await mca(1, ['-timeline-max-cycles=0']);
     if (!alone) return;
@@ -442,15 +471,24 @@ document.getElementById('example').addEventListener('click', () => {
 // An answer for the CPU before it must not stay beside the new name.
 cpu.addEventListener('change', () => {
   if (asm.value.trim() === '' || Object.values(EXAMPLES).includes(asm.value)) newText(selectedExample());
+  switched = '';
   refreshAsmCaption();
   if (shownModel?.fromAsm) requestAsm();
 });
 asm.addEventListener('input', () => {
   // an edit replaces any queued run of a file dropped while loading
   pendingAsmRun = false;
+  switched = '';
   refreshAsmCaption();
 });
 
+// The first group of the list, with product names beside the names of LLVM.
+const OFTEN = {
+  haswell: 'Intel Haswell', skylake: 'Intel Skylake', 'skylake-avx512': 'Intel Skylake server', 'icelake-server': 'Intel Ice Lake server', alderlake: 'Intel Alder Lake', sapphirerapids: 'Intel Sapphire Rapids',
+  znver2: 'AMD Zen 2', znver3: 'AMD Zen 3', znver4: 'AMD Zen 4', znver5: 'AMD Zen 5',
+  'cortex-a76': 'Arm Cortex-A76', 'neoverse-n1': 'Arm Neoverse N1', 'neoverse-n2': 'Arm Neoverse N2', 'neoverse-v1': 'Arm Neoverse V1', 'neoverse-v2': 'Arm Neoverse V2',
+  'sifive-p670': 'SiFive P670',
+};
 // The CPU list is static: cpus.json is regenerated by wasm/cpus.mjs from
 // llvm-mca's scheduling models.
 fetch('cpus.json')
@@ -459,15 +497,18 @@ fetch('cpus.json')
     return r.json();
   })
   .then((cpus) => {
+    const often = document.createElement('optgroup');
+    often.label = 'Often used';
+    cpu.append(often);
     for (const [triple, names] of Object.entries(cpus)) {
       const group = document.createElement('optgroup');
       group.label = triple.split('-')[0]; // the architecture: x86_64, aarch64, riscv64
       for (const name of names) {
         const opt = document.createElement('option');
         opt.value = name;
-        opt.textContent = name;
+        opt.textContent = OFTEN[name] ? `${name} (${OFTEN[name]})` : name;
         opt.dataset.triple = triple;
-        group.append(opt);
+        (OFTEN[name] ? often : group).append(opt);
       }
       cpu.append(group);
     }

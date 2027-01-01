@@ -235,6 +235,8 @@ input[type="range"] { accent-color: var(--accent); }
 .asm-col { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
 .asm-col > label { font-size: 0.8rem; color: var(--text-secondary); }
 #asm-caption { font-size: 0.8rem; color: var(--text-secondary); }
+#asm-caption.is-note { padding: 0.3rem 0.6rem; border-left: 3px solid var(--accent); background: var(--accent-soft); color: var(--text); }
+#out.is-old > * { opacity: 0.45; }
 .asm-wrap {
   display: flex;
   align-items: stretch;
@@ -251,9 +253,9 @@ input[type="range"] { accent-color: var(--accent); }
 .asm-wrap:hover { border-color: var(--border-strong); }
 #asm-gutter {
   flex: none;
+  contain: size; /* the editor sets the height, also when it is less than its lines */
   overflow: hidden;
-  padding: 0.55rem 0;
-  padding-left: 0.55rem;
+  padding: 0.55rem 0 3rem 0.55rem; /* the editor scrolls further than its numbers, by the height of its scroll bar */
   min-width: 2.2em;
   text-align: right;
   color: var(--text-muted);
@@ -281,12 +283,13 @@ input[type="range"] { accent-color: var(--accent); }
   overflow: auto; /* scrolls both ways: wrap is off so the gutter keeps one number per line */
   field-sizing: content; /* shrink to short content (Chrome 123+); resize: vertical covers the rest */
 }
+html:not(.docked) #asm:not([style*="height"]) { max-height: 50vh; } /* the answer stays near; a drag of the corner sets a height */
 #asm:focus { outline: none; }
 #asm::placeholder { color: var(--text-secondary); }
 .controls { display: flex; flex-direction: column; gap: 0.6rem; min-width: 14rem; }
 .field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--text-secondary); }
 .field select, .field input { font-size: 14px; }
-#cpu { font-family: var(--font-mono); }
+#cpu { font-family: var(--font-mono); width: 100%; } /* the percentage lets a narrow window make it smaller than its longest name */
 #run { justify-content: center; }
 
 /* Results */
@@ -351,7 +354,6 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
   .controls, .asm-col > p { flex: none; }
   .asm-col { flex: 1; min-height: 9rem; }
   .asm-wrap { flex: 1; min-height: 0; }
-  #asm-gutter { padding-bottom: 3rem; } /* the editor scrolls further than its numbers, by the height of its scroll bar */
   .asm-col > label { display: none; }
   #asm { height: 100%; min-height: 0; resize: none; field-sizing: fixed; }
   /* the chart has the height that its pane leaves */

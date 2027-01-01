@@ -518,6 +518,35 @@ const tasks = {
     await expect(card).toBeHidden();
   },
 
+  async 'an edit marks the results as old, and the same text again removes the mark'(page) {
+    const mark = page.getByText('The results are for the code before your edit. Press Run.');
+    await run(page, oneAccumulator);
+    await expect(mark).toBeHidden();
+    await page.locator('#asm').fill(fourAccumulators);
+    await expect(mark).toBeVisible();
+    await expect(page.locator('#answer')).toHaveCSS('opacity', '0.45');
+    await page.locator('#asm').fill(oneAccumulator);
+    await expect(mark).toBeHidden();
+    await expect(page.locator('#answer')).toHaveCSS('opacity', '1');
+  },
+
+  async 'in one column a long code leaves room, and Run brings the answer into the window'(page) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await run(page, oneAccumulator + '\n  nop'.repeat(80));
+    await expect(page.locator('#headline')).toBeInViewport({ ratio: 1 });
+    expect((await place(page, '#asm')).h).toBeLessThanOrEqual(422);
+  },
+
+  async 'code for another architecture than the CPU changes the CPU, and the page says so'(page) {
+    await run(page, 'loop:\n  fmla v0.4s, v1.4s, v2.4s\n  subs x2, x2, #4\n  b.ne loop', 'skylake');
+    await expect(page.locator('#cpu')).toHaveValue('neoverse-v2');
+    await expect(page.getByText('The code is AArch64, so the CPU is now neoverse-v2.')).toBeVisible();
+    await page.locator('#cpu').selectOption('cortex-a76');
+    await ran(page);
+    await expect(page.locator('#cpu')).toHaveValue('cortex-a76');
+    await expect(page.locator('#asm-caption')).toBeHidden();
+  },
+
   async 'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit'(page) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await run(page, oneAccumulator, 'skylake');
@@ -1291,6 +1320,9 @@ const defects = {
   'the slider and a system with reduced motion draw a cycle without motion': ['render.js', 'if (stillPage.matches) motion = null;', ''],
   'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],
   'the card says what an instruction waits for, and the line below the slider names the chain': ['render.js', 'filter((w) => w.from === row)', 'filter((w) => w.to === row)'],
+  'an edit marks the results as old, and the same text again removes the mark': ['render.js', 'asm.value !== shownModel.source', 'false'],
+  'in one column a long code leaves room, and Run brings the answer into the window': ['render.js', "if (model.fromAsm) reveal(document.getElementById('headline'));", ''],
+  'code for another architecture than the CPU changes the CPU, and the page says so': ['render.js', ': switched || (isExample', ': (isExample'],
   'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit': ['../style.css', '#timeline { margin-right: 40px; }', ''],
   'the CPU flow: only the instructions of the limit are red': ['render.js', 'red.has(t.instr) ?', 'true ?'],
   'the CPU flow: an instruction that loads and calculates stays on the unit that calculates': ['render.js', "=== 'mem') === moves", "=== 'mem') !== moves"],

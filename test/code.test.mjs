@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { run } from '../wasm/run.mjs';
-import { parseAsm, codeChoices, markLoop } from '../src/code.js';
+import { archOfCode, parseAsm, codeChoices, markLoop } from '../src/code.js';
 import { EXAMPLES } from '../src/examples.js';
 
 // the loops as "first-last" lines, counted from 1 as the editor does
@@ -16,6 +16,17 @@ test('each architecture: the example loop', () => {
   assert.deepEqual(loops(EXAMPLES.x86_64), ['3-9']);
   assert.deepEqual(loops(EXAMPLES.aarch64), ['3-10']);
   assert.deepEqual(loops(EXAMPLES.riscv64), ['3-10']);
+});
+
+test('the registers tell the architecture, and a text without them tells none', () => {
+  for (const [arch, text] of Object.entries(EXAMPLES)) assert.equal(archOfCode(text), arch);
+  const codes = {
+    x86_64: ['mov rax, [rbx+rcx*8]', 'vmulps %zmm1, %zmm2, %zmm3', 'ADD R8, 1'],
+    aarch64: ['fmla v0.4s, v1.4s, v2.4s', 'ld1w {z0.s}, p0/z, [x0]', 'madd w0, w1, w2, wzr'],
+    riscv64: ['fadd.s fa0, fa0, ft1', 'beq a0, zero, a', 'vle32.v v8, (a1)'],
+    null: ['', 'nop', 'vfadd.vv v1, v2, v3', 'a1:\n  jne a1b', '# %rax\nnop', 'add x0, a0'],
+  };
+  for (const [arch, texts] of Object.entries(codes)) for (const t of texts) assert.equal(String(archOfCode(t)), arch, t);
 });
 
 test('jumps of each kind: b., cb, tb, loop, c.b, c.j and j', () => {

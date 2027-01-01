@@ -44,6 +44,29 @@ function statements(text) {
   return { list: out, clean };
 }
 
+// Registers that only one of the three architectures has: names, and letters before a number.
+const REGISTERS = {
+  x86_64: [['rax', 'rbx', 'rcx', 'rdx', 'rsi', 'rdi', 'rbp', 'rsp', 'eax', 'ebx', 'ecx', 'edx', 'esi', 'edi'], ['r', 'xmm', 'ymm', 'zmm']],
+  aarch64: [['xzr', 'wzr', '16b', '8h', '4s', '2s', '2d'], ['x', 'w', 'q', 'z']],
+  riscv64: [['zero', 'ra'], ['a', 't', 'fa', 'ft', 'fs']],
+};
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+// The architecture with the most registers in the text, null for none or two equal ones.
+export function archOfCode(text) {
+  const count = Object.fromEntries(Object.keys(REGISTERS).map((arch) => [arch, 0]));
+  for (const { words } of statements(text).list) {
+    for (const word of words.slice(1)) {
+      const names = [...word.toLowerCase()].map((c) => (LETTERS.includes(c) ? c : ' ')).join('').split(' ');
+      for (const [arch, [full, stems]] of Object.entries(REGISTERS)) {
+        count[arch] += names.filter((n) => full.includes(n) || stems.some((s) => n.startsWith(s) && n.length > s.length && Number.isInteger(Number(n.slice(s.length))))).length;
+      }
+    }
+  }
+  const [first, second] = Object.entries(count).sort((a, b) => b[1] - a[1]);
+  return first[1] > second[1] ? first[0] : null;
+}
+
 const JUMPS = ['j', 'b', 'cb', 'tb', 'loop', 'c.b', 'c.j'];
 const CALLS = ['bl', 'jal', 'c.jal'];
 const BITS = ['bt', 'bs', 'blsi', 'blsr', 'blsm', 'blc', 'blend', 'bext', 'bzhi']; // x86, and a label can be their operand

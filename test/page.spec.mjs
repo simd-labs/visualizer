@@ -479,7 +479,9 @@ test('before the WASM resolves, typing and CPU picking work and Run shows progre
   await expect(page.locator('#asm')).toHaveValue('loop:\n  nop\n  jne loop');
   const cpus = page.locator('#cpu option');
   await expect(cpus).toHaveCount(221);
-  await expect(page.locator('#cpu optgroup')).toHaveCount(3);
+  await expect(page.locator('#cpu optgroup')).toHaveCount(4);
+  await expect(page.locator('#cpu optgroup[label="Often used"] option')).toHaveCount(16);
+  await expect(page.locator('#cpu option[value="znver4"]')).toHaveText('znver4 (AMD Zen 4)');
   await page.locator('#cpu').selectOption('skylake');
   await expect(page.locator('#cpu')).toHaveValue('skylake');
   release();

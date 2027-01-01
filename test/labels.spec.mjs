@@ -36,12 +36,7 @@ test('the gutter shows one number per line and scrolls with the text', async ({ 
   await expect(page.locator('#asm-gutter > div').nth(199)).toHaveText('200');
 
   await page.locator('#asm').evaluate((el) => (el.scrollTop = 500));
-  const { gTop, tTop } = await page.evaluate(() => {
-    const g = document.getElementById('asm-gutter');
-    const t = document.getElementById('asm');
-    return { gTop: g.scrollTop, tTop: t.scrollTop };
-  });
-  expect(gTop).toBe(tTop);
+  await expect.poll(() => page.evaluate(() => document.getElementById('asm-gutter').scrollTop)).toBe(500);
   // the top visible number names the top visible text line
   const lineH = await page.evaluate(() => {
     const t = document.getElementById('asm');
