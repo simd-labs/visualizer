@@ -7,6 +7,8 @@ export const markW = 14; // the space of the mark that folds a block
 export const CH = 0.62; // monospace advance per em; shortcut: estimates label widths, measure them if a font is wider
 
 export const kindOf = (unit) => (unit.cluster === 'other' || /div/i.test(unit.name) ? 'slow' : unit.cluster in KIND ? unit.cluster : 'int');
+// On Intel the ports for integers also have the vector units.
+export const bandName = (units, band) => (band === 'int' && units.some((n) => kindOf(n) === 'int' && n.role?.includes('vector')) ? 'integer and vector' : KIND[band]);
 
 const { gap, pad, head, name: nameH, tokH, tg, font, title, small, line: lineH, band: bandH, ug } = FLOW;
 const textW = (s, f) => Math.ceil(s.length * CH * f);
@@ -146,7 +148,7 @@ export function planFlow(units, { pile, byUnit, tokW, order = [] }, folded, W, s
     }
   }
   // each unit has the width of its text and of an instruction, and each block at the top the width of its heading
-  const foldedW = bands.filter((b) => b.folded).map((b) => markW + textW(`${KIND[b.band]}: 99 instructions`, small));
+  const foldedW = bands.filter((b) => b.folded).map((b) => markW + textW(`${bandName(units, b.band)}: 99 instructions`, small));
   const wide = execW >= Math.max(...cols.map((c) => c.least), ...foldedW) + 6 * pad && (side || half > Math.max(tokW, textW('Waiting: 99 instructions', title)) + 4 * pad);
   return { W, H, side, blocks, units: places, noUnit, bands, wide };
 }

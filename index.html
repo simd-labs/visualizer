@@ -99,7 +99,7 @@
         <div id="flow"></div>
         <details id="flow-legend-fold" open>
         <summary>Key</summary>
-        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>token: an instruction in flight, in the block it is in, labelled <span class="per">iteration</span>:mnemonic:line (<span class="per">iteration</span> 0 is the first pass through the <span class="code-word">loop</span>, line is 1-based in the editor)</span><span><i class="swatch-latency"></i>executing (latency): unit hold ended, result not ready yet</span><span><i class="swatch-progress"></i>the part of the latency that is over</span><span>point at a token to read what it waits for, and click it to keep the text</span><span><i class="swatch-shared"></i>shared hold: the token's tag on every other unit it holds this cycle</span></p>
+        <p id="flow-legend" class="legend"><span><i class="swatch-token"></i>an instruction, <span class="per">iteration</span>:mnemonic:line (<span class="per">iteration</span> 0 is the first pass through the <span class="code-word">loop</span>)</span><span><i class="swatch-limit"></i>an instruction that makes the limit, as in the editor</span><span><i class="swatch-shared"></i>the same instruction on a second unit</span><span><i class="swatch-latency"></i>left its unit, the result is not ready yet</span><span><i class="swatch-progress"></i>the part of its time that is over</span><span>point at an instruction to read what it waits for, and click it to keep the text</span></p>
         </details>
         <div id="flow-card" aria-hidden="true" hidden></div>
       </section>

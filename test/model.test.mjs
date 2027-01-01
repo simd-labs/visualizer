@@ -360,7 +360,7 @@ test('tokenPositionsAt: shifting each event to the next unit changes the units',
   );
 });
 
-test('an execute token with no busy unit stays in the execution block on its last unit', () => {
+test('an execute token with no busy unit still has the units that it held', () => {
   // znver4, instr 0 (vmovups load), issued cycle 1, units held 1 cycle,
   // executed cycle 9. Cycle 2 is after every hold (half-open [end, executed)),
   // so the instruction is still executing latency, not retiring.
@@ -368,7 +368,7 @@ test('an execute token with no busy unit stays in the execution block on its las
   const t = tokenPositionsAt(model, 2).find((x) => x.instr === 0 && x.iter === 0);
   assert.equal(t.stage, 'execute');
   assert.deepEqual(t.units, []);
-  assert.deepEqual(t.lastUnits, [20]); // the holds tie on end; the event's last unit wins
+  assert.deepEqual(t.held.map((h) => h.unit), [13, 17, 20]);
 });
 
 // cortex-a55 is in-order: the first instruction dispatches and issues at
@@ -377,15 +377,15 @@ test('an execute token with no busy unit stays in the execution block on its las
 // LLVM uses for unstarted timelines (-1 in the stock JSON) never appears, so
 // 0 must render. Hand-computed from the fixture's TimelineInfo/IssueEvents:
 // instr k issues at its event cycle and holds its unit for 1 cycle, then
-// sits dimmed (latency) on that unit until its executed cycle.
+// stays in the execution block without a unit until its executed cycle.
 const A55 = {
-  0: [[0, 0, 'execute', [9], []]],
+  0: [[0, 0, 'execute', [9], [9]]],
   1: [[0, 0, 'execute', [], [9]]],
-  4: [[1, 0, 'execute', [8], []]],
-  8: [[2, 0, 'execute', [5], []]],
+  4: [[1, 0, 'execute', [8], [8]]],
+  8: [[2, 0, 'execute', [5], [5]]],
   9: [
     [2, 0, 'execute', [], [5]],
-    [3, 0, 'execute', [1], []],
+    [3, 0, 'execute', [1], [1]],
   ],
 };
 
@@ -395,7 +395,7 @@ test('tokenPositionsAt matches the hand-computed positions on in-order cortex-a5
   for (const [cycle, want] of Object.entries(A55)) {
     const got = tokenPositionsAt(model, +cycle);
     assert.deepEqual(
-      got.map((t) => [t.instr, t.iter, t.stage, t.units, t.lastUnits]),
+      got.map((t) => [t.instr, t.iter, t.stage, t.units, t.held.map((h) => h.unit)]),
       want,
       `cycle ${cycle}`
     );

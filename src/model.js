@@ -83,9 +83,9 @@ export function buildModel(json) {
   }
   rows.forEach((r, i) => {
     const ev = rowEvents[i];
-    const span = (a, b, stage, opts) => {
+    const span = (a, b, stage, event) => {
       if (b <= a || b > maxCycle + 1 || a > maxCycle) return;
-      enter[a].push([i, stage, opts ?? null, b]);
+      enter[a].push([i, stage, event ?? null, b]);
     };
     // "Ready" is not drawable while dispatched: an instruction that becomes
     // ready before its dispatch cycle (cortex-a55 issues in the order it
@@ -95,18 +95,9 @@ export function buildModel(json) {
     span(Math.max(r.ready, r.dispatched + 1), r.issued, 'ready');
     span(r.dispatched, r.dispatched + 1, 'dispatch');
     if (ev) {
-      let holdEnd = ev.cycle;
-      // the latency token parks on the unit whose hold ends last, as before
-      let lastUnits = [];
-      for (const u of ev.units) {
-        holdEnd = Math.max(holdEnd, ev.cycle + u.hold);
-        if (ev.cycle + u.hold >= holdEnd) lastUnits = [u.unit];
-      }
-      holdEnd = Math.max(holdEnd, ev.cycle + 1);
-      span(ev.cycle, Math.min(holdEnd, r.executed), 'execute', { units: ev.units.map((u) => [u.unit, ev.cycle, ev.cycle + u.hold]) });
-      span(Math.max(holdEnd, ev.cycle), r.executed, 'execute', { latency: true, lastUnits, allUnits: ev.units.map((u) => u.unit) });
+      span(ev.cycle, r.executed, 'execute', ev);
     } else {
-      span(r.issued, r.executed, 'execute', { latency: true });
+      span(r.issued, r.executed, 'execute');
     }
     span(r.executed, r.retired, 'retire');
   });
@@ -160,7 +151,7 @@ function parseIssueEvents(region) {
 }
 
 // Where is each instruction instance at `cycle`, as [row index, stage,
-// opts] per the model's cycle index? An instruction occupies the stage it
+// issue event] per the model's cycle index? An instruction occupies the stage it
 // entered at the latest cycle <= `cycle`; ties at one cycle resolve in
 // enter-bucket order, retire last so it wins.
 export function stageEntriesAt(model, cycle) {
@@ -168,14 +159,14 @@ export function stageEntriesAt(model, cycle) {
   if (cycle > maxCycle) return [];
   const at = new Map();
   for (let c = 0; c <= cycle; c++) {
-    for (const [i, stage, opts, end] of enter[c]) {
+    for (const [i, stage, event, end] of enter[c]) {
       if (stage === 'retire') {
         if (cycle >= end) continue; // the span that started at c already ended
         at.set(i, [i, 'retire', null]);
         continue;
       }
       if (cycle >= end) continue; // the span that started at c already ended
-      at.set(i, [i, stage, opts]);
+      at.set(i, [i, stage, event]);
     }
   }
   const list = [...at.values()];
@@ -186,28 +177,19 @@ export function stageEntriesAt(model, cycle) {
 
 // Where is each instruction instance at `cycle`? A token enters the dispatch
 // block on its dispatch cycle, then the scheduler queue until ready, the
-// ready queue until issue, the execution block until executed (on its
-// event's units while a hold covers the cycle, dimmed on the units it last
-// held while only latency remains), and the retire block until retired.
+// ready queue until issue, the execution block until executed, and the retire
+// block until retired.
 // Spans are half-open [x, y), and -1/0 are real cycles too: in-order CPUs
 // (cortex-a55) dispatch and issue the first instruction at cycle 0.
 export function tokenPositionsAt(model, cycle) {
   const tokens = [];
-  for (const [i, stage, opts] of stageEntriesAt(model, cycle)) {
+  for (const [i, stage, ev] of stageEntriesAt(model, cycle)) {
     const r = model.rows[i];
-    const units = [];
-    let lastUnits = [];
-    if (stage === 'execute' && opts) {
-      if (opts.units) {
-        for (const [unit, start, end] of opts.units) {
-          if (cycle >= start && cycle < end) units.push(unit);
-        }
-      }
-      if (opts.lastUnits) lastUnits = opts.lastUnits;
-    }
+    const held = ev?.units ?? []; // every unit that the instruction takes, with the cycles that it holds it
+    const units = held.filter((u) => cycle < ev.cycle + u.hold).map((u) => u.unit); // those that it still holds
     // the part of the latency that is over at the end of this cycle
     const progress = stage === 'execute' ? [cycle - r.issued + 1, r.executed - r.issued] : null;
-    tokens.push({ row: i, instr: r.instr, iter: r.iter, stage, units, lastUnits, progress });
+    tokens.push({ row: i, instr: r.instr, iter: r.iter, stage, units, held, progress });
   }
   return tokens;
 }

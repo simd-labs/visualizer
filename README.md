@@ -111,7 +111,10 @@ from the CPU's scheduling model. Issue events from the
 `-issue-events` option of our llvm-mca (`wasm/mca`) place each instruction
 token on its exact busy unit. The layout follows the usual CPU block diagram,
 with one box per execution port between the queues and retire. Each kind of unit has
-its color, and a unit that has an instruction has a stronger tint. In a pane the
+its color, and a unit that has an instruction has a stronger tint. Red tokens are the
+instructions of the limit. A token stays on the unit that does its work until the result is
+ready: an instruction that loads and calculates is on the unit that calculates, and a hollow
+mark shows each other unit that it uses in the cycle. In a pane the
 diagram takes the order and the size that fit. There, the waiting and retire blocks are
 one instruction wide, and `+3 more` is the number of the instructions that do not fit.
 The blocks of units fill the height of the pane. Drag the border of a block, or press an

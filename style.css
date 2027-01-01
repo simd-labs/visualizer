@@ -35,6 +35,8 @@
   --token-edge: #7f1d1d;
   --token-text: #fff;
   --token-hollow: #fff;
+  --token-plain: #475569;
+  --token-plain-edge: #1e293b;
   --cursor: #dc2626;
   --cursor-halo: #fff;
   --unit-int: #2563eb;
@@ -73,6 +75,8 @@
   --token-edge: #fca5a5;
   --token-text: #0b1220;
   --token-hollow: #131c30;
+  --token-plain: #94a3b8;
+  --token-plain-edge: #cbd5e1;
   --cursor: #f87171;
   --cursor-halo: #0b1220;
   --unit-int: #60a5fa;
@@ -113,6 +117,8 @@
     --token-edge: #fca5a5;
     --token-text: #0b1220;
     --token-hollow: #131c30;
+    --token-plain: #94a3b8;
+    --token-plain-edge: #cbd5e1;
     --cursor: #f87171;
     --cursor-halo: #0b1220;
     --unit-int: #60a5fa;
@@ -565,10 +571,11 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 #flow-legend { margin: 0.2rem 0 0; }
 .legend i { display: inline-block; width: 14px; height: 14px; margin-right: 0.3em; vertical-align: middle; }
 .legend .swatch-chain { display: inline-block; width: 14px; height: 3px; margin-right: 0.3em; vertical-align: middle; background: var(--text); }
-.legend i.swatch-token { background: var(--token); }
-.legend i.swatch-latency { background: var(--token-hollow); opacity: 0.6; border: 1px dashed var(--token-edge); }
-.legend i.swatch-progress { background: linear-gradient(var(--token) 0 0) left bottom / 60% 3px no-repeat, var(--token-hollow); border: 1px dashed var(--token-edge); }
-.legend i.swatch-shared { background: var(--token-hollow); border: 2px solid var(--token); }
+.legend i.swatch-token { background: var(--token-plain); }
+.legend i.swatch-limit { background: var(--token); }
+.legend i.swatch-latency { background: var(--token-hollow); opacity: 0.6; border: 1px dashed var(--token-plain-edge); }
+.legend i.swatch-progress { background: linear-gradient(var(--token-plain) 0 0) left bottom / 60% 3px no-repeat, var(--token-hollow); border: 1px dashed var(--token-plain-edge); }
+.legend i.swatch-shared { background: var(--token-hollow); border: 2px solid var(--token-plain); }
 /* execution-unit kinds: the outline color of their boxes in the flow diagram; slow units are dashed */
 .legend i.swatch-int, .legend i.swatch-branch, .legend i.swatch-vec, .legend i.swatch-mem, .legend i.swatch-slow { background: var(--surface); border: 2px solid; }
 .legend i.swatch-int { border-color: var(--unit-int); }

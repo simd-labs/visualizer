@@ -635,7 +635,7 @@ test('flow diagram: tokens land on their events units at cycle 2, slider moves t
   // aria-live line states the cycle and units
   await expect(page.locator('#flow-status')).toContainText('Cycle 9.');
   // the later iterations of the run add the two ALUs
-  await expect(page.locator('#flow-status')).toContainText('executing on ALU0, ALU1, FP1, FP5, Memory 0, Load 0, ');
+  await expect(page.locator('#flow-status')).toContainText('Units busy: 6 of 23 (ALU0, ALU1, FP1, FP5, Memory 0, Load 0).');
   expect(errors).toEqual([]);
 });
 
@@ -661,15 +661,15 @@ test('flow diagram: a token past its hold draws in execution with the latency st
   await expect(rect).toHaveAttribute('stroke-opacity', '0.6');
   // hollow, so the shape differs from a solid active token, not just its brightness
   await expect(rect).toHaveAttribute('fill', '#fff');
-  // stacked on the event's last unit: centred across it, under its name
+  // in the box of the load unit, under its name
   const unitBox = await page.locator('#flow svg .flow-unit[data-unit="20"]').boundingBox();
   const tokBox = await tok.boundingBox();
   expect(tokBox.x).toBeGreaterThanOrEqual(unitBox.x - 1);
   expect(tokBox.x + tokBox.width).toBeLessThanOrEqual(unitBox.x + unitBox.width + 1);
   expect(tokBox.y).toBeGreaterThanOrEqual(unitBox.y);
   expect(tokBox.y + tokBox.height).toBeLessThanOrEqual(unitBox.y + unitBox.height);
-  await expect(page.locator('#flow-list li').first()).toContainText('executing (latency), last on Load 2 (Zn4Load.2)');
-  await expect(page.locator('#flow-status')).toContainText('Executing (latency), last on Load 2.');
+  await expect(page.locator('#flow-list li').first()).toContainText('executing (latency), left Load 2 (Zn4Load.2)');
+  await expect(page.locator('#flow-status')).toContainText('4 running');
   expect(errors).toEqual([]);
 });
 
@@ -1016,9 +1016,8 @@ test('flow diagram: every unit a multi-resource instruction holds carries its ma
     };
     return { 13: byUnit('13'), 17: byUnit('17'), 20: byUnit('20') };
   });
-  expect(groups['13']).toEqual(['flow-token']);
-  expect(groups['17']).toEqual(['flow-marker']);
-  expect(groups['20']).toEqual(['flow-marker']);
+  // the token of a load is on a memory unit
+  expect(groups).toEqual({ 13: ['flow-marker'], 17: ['flow-marker'], 20: ['flow-token'] });
   expect(errors).toEqual([]);
 });
 

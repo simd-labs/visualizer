@@ -1,11 +1,11 @@
-import { buildModel, tokenPositionsAt, waitsAt, instanceLabel, notIssuedAt, unitBusy } from './model.js';
+import { buildModel, tokenPositionsAt, waitsAt, mnemonicOf, instanceLabel, notIssuedAt, unitBusy } from './model.js';
 import { initMca, runMca } from './mca.js';
 import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
 import { analyze, limitRows } from './analysis.js';
 import { codeChoices, markLoop } from './code.js';
-import { FLOW, KIND, SIZES, CH, markW, kindOf, planFlow, fitFlow } from './flow-plan.js';
+import { FLOW, KIND, SIZES, CH, markW, kindOf, bandName, planFlow, fitFlow } from './flow-plan.js';
 import { initLayout } from './layout.js';
 import { el, WRONG, modelCheck, renderHeadline, latencyLine, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
 
@@ -526,7 +526,7 @@ const STAGES = { wait: '', exec: '', done: '' };
 const FLOW_COLORS = {};
 const FLOW_VARS = {
   text: '--text', surface: '--surface', block: '--code-bg', edge: '--chart-edge', heat: '--heat',
-  token: '--token', tokenEdge: '--token-edge', tokenText: '--token-text', hollow: '--token-hollow',
+  token: '--token', tokenEdge: '--token-edge', tokenText: '--token-text', hollow: '--token-hollow', plain: '--token-plain', plainEdge: '--token-plain-edge',
   cursor: '--cursor', halo: '--cursor-halo', muted: '--text-secondary',
   int: '--unit-int', branch: '--unit-branch', slow: '--unit-slow', vec: '--unit-vec', mem: '--unit-mem',
 };
@@ -1124,21 +1124,11 @@ document.getElementById('layout-reset').addEventListener('click', () => {
 // finds the tallest line #flow-status must hold (see pinCycleBar).
 function statusText(model, cycle, tokens) {
   const counts = { dispatch: 0, waiting: 0, execute: 0, retire: 0 };
-  const busy = {};
-  const inFlight = {};
-  for (const t of tokens) {
-    // waiting and ready are both dispatched but not yet issued: one count
-    counts[t.stage === 'ready' ? 'waiting' : t.stage]++;
-    for (const u of t.units) busy[u] = true;
-    if (t.stage === 'execute' && t.units.length === 0 && t.lastUnits.length > 0) inFlight[t.lastUnits[0]] = true;
-  }
-  const busyNames = Object.keys(busy).map(Number).sort((a, b) => a - b).map((u) => unitName(model, u));
-  const inFlightNames = Object.keys(inFlight).map(Number).sort((a, b) => a - b).map((u) => unitName(model, u));
-  return (
-    `Cycle ${cycle}.${limitText(model, cycle, tokens)} Dispatch ${counts.dispatch}, waiting ${counts.waiting}, ` +
-    `executing on ${busyNames.length ? busyNames.join(', ') : 'no units'}, retire ${counts.retire}.` +
-    (inFlightNames.length ? ` Executing (latency), last on ${inFlightNames.join(', ')}.` : '')
-  );
+  // waiting and ready are both dispatched but not yet issued: one count
+  for (const t of tokens) counts[t.stage === 'ready' ? 'waiting' : t.stage]++;
+  const busy = [...new Set(tokens.flatMap((t) => t.units))].sort((a, b) => a - b).map((u) => unitName(model, u));
+  return `Cycle ${cycle}.${limitText(model, cycle, tokens)} ${counts.dispatch} dispatched, ${counts.waiting} waiting, ${counts.execute} running, ${counts.retire} done. `
+    + `Units busy: ${busy.length} of ${model.resources.length}${busy.length ? ` (${busy.join(', ')})` : ''}.`;
 }
 
 // the oldest wait of the chain that limits the code, in the cycles in which the result is on its way
@@ -1165,6 +1155,15 @@ function pinCycleBar(model) {
   cycleBar.style.minHeight = `${max}px`;
 }
 
+// The unit that shows an instruction from its issue until its result is ready: the one that it holds longest,
+// for a move, load or store among the memory units, for any other instruction among those that calculate.
+function mainUnit(model, t) {
+  const name = mnemonicOf(model.instructions[t.instr]);
+  const moves = name.includes('mov') || name.startsWith('ld') || name.startsWith('st');
+  const fit = t.held.filter((h) => (kindOf(model.units[h.unit]) === 'mem') === moves);
+  return (fit.length ? fit : t.held).reduce((a, b) => (a && a.hold > b.hold ? a : b), null)?.unit;
+}
+
 function maxOccupancy(model) {
   const pile = { dispatch: 1, waiting: 1, execute: 1, retire: 1, noUnit: 0 };
   const byUnit = new Map();
@@ -1177,11 +1176,9 @@ function maxOccupancy(model) {
     for (const t of tokenPositionsAt(model, c)) {
       // dispatched but not yet issued: waiting and ready share one area
       counts[t.stage === 'ready' ? 'waiting' : t.stage]++;
-      // a token in the execute block parks somewhere: on every held unit,
-      // or on its last unit when only latency remains
-      const spots = t.units.length ? t.units : t.lastUnits;
-      for (const u of spots) unitCounts[u] = (unitCounts[u] || 0) + 1;
-      if (t.stage === 'execute' && spots.length === 0) counts.noUnit++;
+      const main = mainUnit(model, t);
+      if (main !== undefined) for (const u of new Set([...t.units, main])) unitCounts[u] = (unitCounts[u] || 0) + 1;
+      else if (t.stage === 'execute') counts.noUnit++;
     }
     for (const k in counts) pile[k] = Math.max(pile[k], counts[k]);
     for (const u in unitCounts) byUnit.set(+u, Math.max(byUnit.get(+u) || 1, unitCounts[u]));
@@ -1266,7 +1263,7 @@ function drawFlowBlocks(model) {
     item.className = 'flow-kind';
     const sw = document.createElement('i');
     sw.className = `swatch-${kind}`;
-    item.append(sw, `${KIND[kind]}: ${names.join(', ')}`);
+    item.append(sw, `${bandName(model.units, kind)}: ${names.join(', ')}`);
     document.getElementById('flow-legend').append(item);
   }
 
@@ -1335,10 +1332,11 @@ function drawFlowBlocks(model) {
     if (cls === 'execute') {
       for (const bd of bands) {
         const t = svg('text', { class: 'flow-band', x: execute.x + 2 * pad + markW, y: bd.y + 10, 'font-size': small, 'font-weight': 600, fill: FLOW_COLORS[bd.band] });
-        t.textContent = KIND[bd.band];
+        const name = bandName(model.units, bd.band);
+        t.textContent = name;
         g.appendChild(t);
-        mark(bd.band, KIND[bd.band], execute.x + 2 * pad - 2, bd.y - 2, execute.w - 4 * pad, bandH);
-        if (bd.folded) Object.assign(t.dataset, { count: bd.band, name: KIND[bd.band] });
+        mark(bd.band, name, execute.x + 2 * pad - 2, bd.y - 2, execute.w - 4 * pad, bandH);
+        if (bd.folded) Object.assign(t.dataset, { count: bd.band, name });
       }
       model.resources.forEach((name, u) => {
         const { x, y: uy, w, h, c } = units[u];
@@ -1377,13 +1375,13 @@ function drawFlowBlocks(model) {
     border('dispatch', names.dispatch, dispatch.h / H, { x: 0, y: dispatch.h, width: dispatch.w, height: gap }, dispatch.w / 2, between);
     for (const b of bands.filter((b) => b.rows).slice(0, -1)) {
       const end = b.y + b.h - ug / 2;
-      border(b.band, KIND[b.band], b.h / H, { x: execute.x + 2 * pad, y: end - ug / 2 - 1, width: execute.w - 4 * pad, height: ug }, execute.x + execute.w / 2, end);
+      border(b.band, bandName(model.units, b.band), b.h / H, { x: execute.x + 2 * pad, y: end - ug / 2 - 1, width: execute.w - 4 * pad, height: ug }, execute.x + execute.w / 2, end);
     }
   }
   // the units for the keyboard: a list for each block, with one stop of the Tab key
   for (const b of bands) {
     if (b.folded) continue;
-    const list = svg('g', { role: 'listbox', 'aria-label': `${KIND[b.band]} units`, 'aria-orientation': 'horizontal' });
+    const list = svg('g', { role: 'listbox', 'aria-label': `${bandName(model.units, b.band)} units`, 'aria-orientation': 'horizontal' });
     for (const [i, u] of b.units.entries()) {
       const { x, y, w, h, c } = units[u];
       list.appendChild(svg('rect', { class: 'flow-place', 'data-place': u, role: 'option', tabindex: i ? -1 : 0, 'aria-label': c.n.name, 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight', x, y, width: w, height: h, rx: 3, fill: 'none' }));
@@ -1396,7 +1394,7 @@ function drawFlowBlocks(model) {
   host.scroll(scrollLeft, scrollTop);
 }
 
-// A multi-resource instruction gets one token, drawn on its first held unit,
+// A multi-resource instruction gets one token, drawn on its first held unit that is not for memory,
 // with data-units naming every held unit; each other held unit gets a hollow
 // marker with the same label. The text list below the diagram carries the
 // same set (with names), so nothing is only in the SVG. With `motion` (the
@@ -1456,27 +1454,27 @@ function setFlowCycle(model, cycle, motion = null) {
   }
   const more = { waiting: [], retire: [] }; // the others
   let noUnitCount = 0;
-  const inFlight = {};
+  const red = limitRows(model.analysis); // the same lines as in the editor
   const hidden = {}; // the number of tokens in each folded block
   for (const t of tokens) {
     const block = blockOf(t);
-    // Its hold ended but not yet executed: executing latency. Keep it in the
-    // execution block on the last unit it used, drawn dashed and dimmed.
-    const inLatency = block === 'execute' && t.units.length === 0 && t.lastUnits.length > 0;
+    const main = mainUnit(model, t);
+    // it left the unit, but its result is not ready: drawn dashed and dimmed
+    const inLatency = main !== undefined && !t.units.includes(main);
     const n = counts[block]++;
+    const [color, edge] = red.has(t.instr) ? [FLOW_COLORS.token, FLOW_COLORS.tokenEdge] : [FLOW_COLORS.plain, FLOW_COLORS.plainEdge];
     let x, y;
     let fold = null; // the folded block that hides the token
     let over = false; // no room for the token in its block
     if (block === 'execute') {
-      const onUnit = inLatency ? t.lastUnits[0] : t.units[0];
-      if (onUnit !== undefined) {
-        const k = onUnitCount[onUnit] || 0;
-        onUnitCount[onUnit] = k + 1;
-        if (units[onUnit].folded) {
-          fold = units[onUnit].c.band;
-          ({ x, y } = units[onUnit]);
+      if (main !== undefined) {
+        const k = onUnitCount[main] || 0;
+        onUnitCount[main] = k + 1;
+        if (units[main].folded) {
+          fold = units[main].c.band;
+          ({ x, y } = units[main]);
         } else {
-          [x, y] = unitSlot(onUnit, k);
+          [x, y] = unitSlot(main, k);
         }
       } else {
         const k = noUnitCount++;
@@ -1494,22 +1492,19 @@ function setFlowCycle(model, cycle, motion = null) {
         over = n >= room[block];
       }
     }
-    if (t.units.length > 1) {
-      // the solid token stays on units[0]; each other held unit gets a hollow
-      // marker with the same label, so a shared hold never looks like an empty unit
-      for (const u of t.units.slice(1)) {
-        const k = onUnitCount[u] || 0;
-        onUnitCount[u] = k + 1;
-        if (units[u].folded) continue;
-        const [mx, my] = unitSlot(u, k);
-        const mg = svg('g', { class: 'flow-marker', 'data-row': t.row, 'data-instr': t.instr, 'data-iter': t.iter });
-        mg.appendChild(svg('rect', { x: mx + 1, y: my + 1, width: tokW - 2, height: tokH - 2, rx: 3, fill: FLOW_COLORS.hollow, stroke: FLOW_COLORS.token, 'stroke-width': 2 }));
-        const mt = svg('text', { x: mx + tokW / 2, y: my + tokH / 2, 'font-size': font, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: FLOW_COLORS.text });
-        mt.textContent = instanceLabel(model, t.iter, t.instr);
-        mg.appendChild(mt);
-        mg.appendChild(svg('title', {})).textContent = withLabel(model, t.iter, t.instr, `on ${t.units.map((x) => unitRef(model, x)).join(', ')}`);
-        tg.appendChild(mg);
-      }
+    // each other unit that it holds gets a hollow marker with the same label, so a shared hold never looks like an empty unit
+    for (const u of t.units.filter((u) => u !== main)) {
+      const k = onUnitCount[u] || 0;
+      onUnitCount[u] = k + 1;
+      if (units[u].folded) continue;
+      const [mx, my] = unitSlot(u, k);
+      const mg = svg('g', { class: 'flow-marker', 'data-row': t.row, 'data-instr': t.instr, 'data-iter': t.iter });
+      mg.appendChild(svg('rect', { x: mx + 1, y: my + 1, width: tokW - 2, height: tokH - 2, rx: 3, fill: FLOW_COLORS.hollow, stroke: color, 'stroke-width': 2 }));
+      const mt = svg('text', { x: mx + tokW / 2, y: my + tokH / 2, 'font-size': font, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: FLOW_COLORS.text });
+      mt.textContent = instanceLabel(model, t.iter, t.instr);
+      mg.appendChild(mt);
+      mg.appendChild(svg('title', {})).textContent = withLabel(model, t.iter, t.instr, `on ${t.units.map((x) => unitRef(model, x)).join(', ')}`);
+      tg.appendChild(mg);
     }
     if (fold) {
       hidden[fold] = (hidden[fold] ?? 0) + 1;
@@ -1529,21 +1524,19 @@ function setFlowCycle(model, cycle, motion = null) {
       'data-block': block,
       'data-units': t.units.join(' '),
     });
-    if (inLatency) {
-      g.setAttribute('data-latency', '1');
-      inFlight[t.lastUnits[0]] = true;
-    }
-    const rectAttrs = { x, y, width: tokW, height: tokH, rx: 3, fill: FLOW_COLORS.token, stroke: FLOW_COLORS.tokenEdge };
+    if (inLatency) g.setAttribute('data-latency', '1');
+    const quiet = inLatency || block === 'retire'; // the work is over
+    const rectAttrs = { x, y, width: tokW, height: tokH, rx: 3, fill: quiet ? FLOW_COLORS.hollow : color, stroke: edge };
     // hollow and dashed, so it differs in shape from a solid active token; at 60% opacity the outline stays 3:1 on the unit box
-    if (inLatency) Object.assign(rectAttrs, { fill: FLOW_COLORS.hollow, 'stroke-dasharray': '2 2', 'stroke-opacity': 0.6 });
+    if (inLatency) Object.assign(rectAttrs, { 'stroke-dasharray': '2 2', 'stroke-opacity': 0.6 });
     g.appendChild(svg('rect', rectAttrs));
-    const lt = svg('text', { x: x + tokW / 2, y: y + tokH / 2, 'font-size': font, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: inLatency ? FLOW_COLORS.text : FLOW_COLORS.tokenText });
+    const lt = svg('text', { x: x + tokW / 2, y: y + tokH / 2, 'font-size': font, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: quiet ? FLOW_COLORS.text : FLOW_COLORS.tokenText });
     lt.textContent = instanceLabel(model, t.iter, t.instr);
     g.appendChild(lt);
     if (t.progress) {
       const [over, total] = t.progress;
       const dash = (n) => `${n / total} 1`;
-      const line = svg('path', { class: 'flow-progress', d: `M${x + 2},${y + tokH - 2.5}h${tokW - 4}`, pathLength: 1, 'stroke-dasharray': dash(over), stroke: inLatency ? FLOW_COLORS.token : FLOW_COLORS.tokenText, 'stroke-width': 2.5 });
+      const line = svg('path', { class: 'flow-progress', d: `M${x + 2},${y + tokH - 2.5}h${tokW - 4}`, pathLength: 1, 'stroke-dasharray': dash(over), stroke: inLatency ? color : FLOW_COLORS.tokenText, 'stroke-width': 2.5 });
       g.appendChild(line);
       if (motion) line.animate([{ strokeDasharray: dash(over - 1) }, { strokeDasharray: dash(over) }], motion);
     }
@@ -1595,8 +1588,8 @@ function setFlowCycle(model, cycle, motion = null) {
     const state =
       t.units.length > 0
         ? `executing on ${t.units.map((u) => unitRef(model, u)).join(', ')}`
-        : t.lastUnits.length > 0
-          ? `executing (latency), last on ${t.lastUnits.map((u) => unitRef(model, u)).join(', ')}`
+        : t.held.length > 0
+          ? `executing (latency), left ${unitRef(model, mainUnit(model, t))}`
           : t.stage;
     const notes = t.progress ? [`cycle ${t.progress[0]} of ${t.progress[1]}`] : [];
     li.textContent = `${t.stage}: ${instanceLabel(model, t.iter, t.instr)} ${model.instructions[t.instr]} — ${[`${[state, ...notes].join(', ')}.`, ...waitLines(model, t.row)].join(' ')}`;
@@ -1615,7 +1608,7 @@ const cycles = (n) => `${n} ${n === 1 ? 'cycle' : 'cycles'}`;
 const rowLabel = (model, row) => instanceLabel(model, model.rows[row].iter, model.rows[row].instr);
 const waitsIn = (model, cycle, tokens) => tokens.filter((t) => t.stage !== 'execute' && t.stage !== 'retire').flatMap((t) => waitsAt(model, t.row, cycle));
 const list = new Intl.ListFormat('en-GB'); // a, b and c
-const waitText = (model, w) => `for ${list.format(w.registers)} from ${rowLabel(model, w.from)}, ${!w.started ? 'which has not started' : w.early ? `and can start in ${cycles(w.left)}, before that result is complete` : `${cycles(w.left)} left`}`;
+const waitText = (model, w) => `for ${list.format(w.registers)} from ${rowLabel(model, w.from)}, ${w.started ? `and can start in ${cycles(w.left)}` : 'which has not started'}`;
 function tokenText(model, t) {
   if (t.stage === 'execute') {
     const place = t.units.length ? `Runs on ${t.units.map((u) => unitName(model, u)).join(', ')}.` : 'Left its unit, and its result is not ready yet.';
@@ -1625,7 +1618,7 @@ function tokenText(model, t) {
   return [{ dispatch: 'Comes into the core in this cycle.', waiting: 'Waits for an older instruction, but not for a register.', ready: 'Has all its inputs, and waits for a free unit.', retire: 'Is done, and leaves in program order.' }[t.stage]];
 }
 function waitLines(model, row) {
-  const inputs = flowNow.waits.filter((w) => w.to === row).map((w) => `Waits ${waitText(model, w)}.`);
+  const inputs = flowNow.waits.filter((w) => w.to === row).map((w) => `Waits ${waitText(model, w)}${w.started && w.early ? `, because it reads ${list.format(w.registers)} later than its other inputs` : ''}.`);
   const users = Map.groupBy(flowNow.waits.filter((w) => w.from === row), (w) => list.format(w.registers));
   return [...inputs, ...[...users].map(([registers, waits]) => {
     const names = waits.slice(0, 4).map((w) => rowLabel(model, w.to));

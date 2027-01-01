@@ -107,7 +107,7 @@ const checkModel = (stdout, iters) => {
       if (!r || c < r.dispatched || c >= r.retired)
         return `cycle ${c}: instruction ${k} in stage ${t.stage} outside its life [${r?.dispatched}, ${r?.retired})`;
       if (!stages.has(t.stage)) return `cycle ${c}: instruction ${k} in unknown stage ${t.stage}`;
-      for (const u of [...t.units, ...t.lastUnits])
+      for (const u of t.held.map((h) => h.unit))
         if (!(u >= 0 && u < nRes))
           return `cycle ${c}: instruction ${k} on unit ${u}, only ${nRes} resources exist`;
     }

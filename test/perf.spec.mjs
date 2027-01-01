@@ -451,16 +451,16 @@ const tasks = {
   async 'the card says what an instruction waits for, and the line below the slider names the chain'(page) {
     await run(page, oneAccumulator);
     await flowInFront(page);
-    const wait = (cycles) => `aits for ymm0 from 0:vfmadd231ps:4, and can start in ${cycles}, before that result is complete.`;
+    const wait = (cycles) => `aits for ymm0 from 0:vfmadd231ps:4, and can start in ${cycles}`;
     const token = page.locator('.flow-token[data-iter="1"][data-instr="1"]');
     const card = page.locator('#flow-card');
     await atCycle(page, 2);
-    await expect(page.locator('#flow-status')).toContainText(`The loop cannot go faster here: 1:vfmadd231ps:4 w${wait('4 cycles')}`);
-    await expect(page.locator('#flow-list li', { hasText: ' 1:vfmadd231ps:4 vf' })).toContainText(`W${wait('4 cycles')}`);
+    await expect(page.locator('#flow-status')).toContainText(`The loop cannot go faster here: 1:vfmadd231ps:4 w${wait('4 cycles')}.`);
+    await expect(page.locator('#flow-list li', { hasText: ' 1:vfmadd231ps:4 vf' })).toContainText(`W${wait('4 cycles')}, because it reads ymm0 later than its other inputs.`);
     await expect(card).toBeHidden();
     await token.hover();
     await expect(card.locator('b')).toHaveText('1:vfmadd231ps:4');
-    expect(await card.locator('p').allTextContents()).toEqual([`W${wait('4 cycles')}`, 'Waits for ymm1 from 1:vmovups:3, and can start in 1 cycle, before that result is complete.', '2:vfmadd231ps:4 waits for ymm0 from it.']);
+    expect(await card.locator('p').allTextContents()).toEqual([`W${wait('4 cycles')}, because it reads ymm0 later than its other inputs.`, 'Waits for ymm1 from 1:vmovups:3, and can start in 1 cycle, because it reads ymm1 later than its other inputs.', '2:vfmadd231ps:4 waits for ymm0 from it.']);
     // the instructions that the card names keep their color, and the card covers none of them
     const [bright, covered] = await page.evaluate(() => {
       const bright = [...document.querySelectorAll('.flow-token')].filter((g) => getComputedStyle(g).opacity === '1');
@@ -476,7 +476,7 @@ const tasks = {
     await token.click();
     await page.mouse.move(5, 5);
     await page.locator('#flow-step').click();
-    await expect(card.locator('p').first()).toHaveText(`W${wait('3 cycles')}`);
+    await expect(card.locator('p').first()).toHaveText(`W${wait('3 cycles')}, because it reads ymm0 later than its other inputs.`);
     await expect(card).toBeVisible();
     // the card comes beside the last place of the instruction, also when the motion ends late
     await atCycle(page, 5);
@@ -516,6 +516,37 @@ const tasks = {
     }).toPass();
     await page.locator('footer').scrollIntoViewIfNeeded();
     await expect(card).toBeHidden();
+  },
+
+  async 'the CPU flow: only the instructions of the limit are red'(page) {
+    await run(page, oneAccumulator);
+    await flowInFront(page);
+    await atCycle(page, 2);
+    const names = await page.locator('.flow-token').evaluateAll((l) => {
+      const red = getComputedStyle(document.documentElement).getPropertyValue('--token').trim();
+      return Object.entries(Object.groupBy(l.filter((g) => !g.dataset.latency), (g) => String(g.querySelector('rect').getAttribute('fill') === red))).map(([k, of]) => [k, [...new Set(of.map((g) => g.textContent.split(':')[1]))].sort()]);
+    });
+    expect(Object.fromEntries(names)).toEqual({ true: ['vfmadd231ps'], false: ['addq', 'cmpq', 'jne', 'vmovups'] });
+  },
+
+  async 'the CPU flow: an instruction that loads and calculates stays on the unit that calculates'(page) {
+    await run(page, oneAccumulator);
+    await flowInFront(page);
+    for (const [cpu, other] of [['znver4', /^FP/], ['skylake', /^Port [015]$/]]) {
+      if (cpu !== 'znver4') await run(page, oneAccumulator, cpu);
+      const units = [];
+      for (let cycle = 0; cycle < 30; cycle++) {
+        await atCycle(page, cycle);
+        units.push(...(await page.locator('.flow-token[data-block="execute"][data-iter="1"][data-instr="1"]').evaluateAll((l) => l.map((g) => {
+          const t = g.querySelector('rect').getBoundingClientRect();
+          const box = [...document.querySelectorAll('.flow-unit')].find((u) => { const r = u.querySelector('rect').getBoundingClientRect(); return t.x > r.x && t.right < r.right && t.y > r.y && t.bottom < r.bottom; });
+          return box.querySelector('text').textContent;
+        }))));
+      }
+      expect(units.length, 'the cycles of its latency').toBeGreaterThan(8);
+      expect(new Set(units).size, units.join()).toBe(1);
+      expect(units[0]).toMatch(other);
+    }
   },
 
   async 'a block of the CPU flow folds to its name and the number of its instructions'(page) {
@@ -681,12 +712,12 @@ Object.assign(tasks, {
     for (let cycle = 0; cycle <= last; cycle++) {
       await atCycle(page, cycle);
       const line = await page.locator('#flow-status').textContent();
-      for (const id of ['waiting', 'retire']) {
+      for (const [id, word] of [['waiting', 'waiting'], ['retire', 'done']]) {
         const more = page.locator(`.flow-overflow[data-block="${id}"]`);
         const hidden = (await more.count()) ? +(await more.textContent()).slice(1, -' more'.length) : 0;
         counted += hidden;
         expect(hidden, 'the last line has room for one instruction').not.toBe(1);
-        expect(line, `cycle ${cycle}`).toContain(`${id} ${(await drawn(id)) + hidden}`);
+        expect(line, `cycle ${cycle}`).toContain(` ${(await drawn(id)) + hidden} ${word}`);
       }
     }
     expect(counted, 'some instructions do not fit').toBeGreaterThan(0);
@@ -861,8 +892,11 @@ Object.assign(tasks, {
     // each instruction goes with its unit
     const inside = await page.locator('.flow-token[data-block="execute"]').evaluateAll((l) =>
       l.filter((e) => e.dataset.units).map((e) => {
-        const [t, u] = [e.firstChild, document.querySelector(`.flow-unit[data-unit="${e.dataset.units.split(' ')[0]}"] > rect`)].map((x) => x.getBoundingClientRect());
-        return t.x > u.x && t.right < u.right && t.y > u.y && t.bottom < u.bottom;
+        const t = e.firstChild.getBoundingClientRect();
+        return e.dataset.units.split(' ').some((n) => {
+          const u = document.querySelector(`.flow-unit[data-unit="${n}"] > rect`).getBoundingClientRect();
+          return t.x > u.x && t.right < u.right && t.y > u.y && t.bottom < u.bottom;
+        });
       })
     );
     expect(inside.length).toBeGreaterThan(0);
@@ -1246,6 +1280,8 @@ const defects = {
   'the slider and a system with reduced motion draw a cycle without motion': ['render.js', 'if (stillPage.matches) motion = null;', ''],
   'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],
   'the card says what an instruction waits for, and the line below the slider names the chain': ['render.js', 'filter((w) => w.from === row)', 'filter((w) => w.to === row)'],
+  'the CPU flow: only the instructions of the limit are red': ['render.js', 'red.has(t.instr) ?', 'true ?'],
+  'the CPU flow: an instruction that loads and calculates stays on the unit that calculates': ['render.js', "=== 'mem') === moves", "=== 'mem') !== moves"],
   'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],
   'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline': ['../style.css', ', :not(:has(:is(#flow-panel, #timeline-panel):not(.is-off)))', ''],
   'panes: the editor and each other pane scroll alone, and the page does not': ['../style.css', 'overflow: auto;\n    scrollbar-gutter', 'overflow: hidden;\n    scrollbar-gutter'],
