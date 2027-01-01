@@ -1741,7 +1741,7 @@ function renderValidation(ann) {
   const word = (n) => (n === 1 ? 'line' : 'lines');
   summary.textContent =
     `${s.within1} ${word(s.within1)} within 1 cycle, ${s.noMeasured} ${word(s.noMeasured)} with no measured row, ` +
-    `of ${s.total} instruction lines. Differences are llvm-mca minus simdref.`;
+    `of ${s.total} instruction lines. Differences are llvm-mca minus simdref, a table of measured instructions.`;
   table(
     host,
     [

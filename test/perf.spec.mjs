@@ -625,7 +625,7 @@ async function arrange(page, size = wide) {
 Object.assign(tasks, {
   async 'panes: a new visit has the editor and one result, and the player comes with the CPU flow and the timeline'(page) {
     const tabs = () => page.locator('.tab').allTextContents();
-    const first = ['Assembly', 'Throughput and latency', 'CPU flow', 'Timeline', 'Instructions', 'Not in the model'];
+    const first = ['Assembly', 'Result', 'CPU flow', 'Timeline', 'Instructions', 'Not in the model'];
     expect(await tabs()).toEqual(first);
     await expect(page.locator('#cycle-bar')).toBeHidden();
     await run(page, oneAccumulator);
@@ -1236,7 +1236,7 @@ Object.assign(tasks, {
     await dragTab(page, 'timeline-panel', answer.x + 300, answer.bottom - 20);
     await dragTab(page, 'run-form', answer.right - 40, answer.y + 100);
     await page.locator('.splitter.is-col:not(.is-edge)').press('ArrowUp');
-    await page.getByRole('button', { name: 'Close: Throughput and latency' }).click();
+    await page.getByRole('button', { name: 'Close: Result' }).click();
     const changed = await inView(page);
     expect(Object.keys(changed)).toEqual(['run-form', 'flow-panel', 'timeline-panel']);
     expect(changed['run-form'][0]).toBeGreaterThan(changed['flow-panel'][2]);

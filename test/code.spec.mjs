@@ -152,7 +152,7 @@ test('a layout that was saved with the old name of the pane stays', async ({ pag
   await page.evaluate((v) => localStorage.setItem('simd-labs-dock', v), JSON.stringify({ tree, closed: [] }));
   await page.reload();
   await run(page, loop);
-  await expect(page.locator('#tab-answer')).toHaveText('Throughput and latency');
+  await expect(page.locator('#tab-answer')).toHaveText('Result');
   const [answer, flow] = await Promise.all(['#answer', '#flow-panel'].map((s) => page.locator(s).boundingBox()));
   expect(answer.x).toBeGreaterThan(flow.x + flow.width - 2);
 });
