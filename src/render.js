@@ -43,6 +43,13 @@ function highlightLine(line) {
 function markLimit(lines) {
   for (const d of gutter.children) d.classList.toggle('is-limit', lines.includes(+d.dataset.line));
 }
+// after a run, one of these lines is in view
+function showLine(lines) {
+  const box = asm.getBoundingClientRect();
+  const places = lines.map((line) => gutter.children[line - 1]?.getBoundingClientRect()).filter(Boolean);
+  if (!places.length || places.some((p) => p.top >= box.top && p.bottom <= box.bottom)) return;
+  asm.scrollTop += Math.min(...places.map((p) => p.top)) - box.top - box.height / 3;
+}
 asm.addEventListener('input', () => {
   textChanged();
   markLimit([]);
@@ -276,7 +283,9 @@ function renderAnswer(model, json) {
   const triple = json.SimulationParameters?.['-mtriple'];
   document.getElementById('scope-body').replaceChildren(...renderScope(a, model, triple && { triple, cpu: cpuName, marked: model.marked }));
   document.getElementById('alias-field').hidden = !model.fromAsm || !a.info.some((e) => e.mayStore) || !a.info.some((e) => e.mayLoad);
-  markLimit(model.fromAsm ? [...limitRows(a)].map((k) => model.lines?.[k]) : []);
+  const limit = model.fromAsm ? [...limitRows(a)].map((k) => model.lines?.[k]) : [];
+  markLimit(limit);
+  if (model.fromAsm) showLine(limit.length ? limit : model.lines ?? []);
   // the same instructions keep the count that the user set, new ones do not have it
   const same = [current, kept].find((v) => v?.model.instructions.join() === model.instructions.join());
   const more = model.instructions.length - 1;

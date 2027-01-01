@@ -172,9 +172,9 @@ const tasks = {
       expect.stringMatching(/^What can help: Use fewer instructions for the same work/)]);
     // two limits: the units, which are harder to change than the chain, give the advice
     const both = await words(fourAccumulators);
-    expect(both[0]).toMatch(/^FP4 and FP5 are busy all the time: .* waits for its own result from the iteration before: 4 cycles, through ymm\d\.$/);
+    expect(both[0]).toMatch(/^FP4 and FP5 are busy all the time: .* waits for its own result from the iteration before: 4 cycles, through ymm\d\. Another dependency chain takes as long\.$/);
     expect(both[1]).toMatch(/^What can help: These limits must go together, one alone gives nothing\. Use fewer loads and stores/);
-    expect(await text(page, '#headline .limit')).toBe('Limits: execution units and dependency chain. Another dependency chain takes as long.');
+    expect(await text(page, '#headline .limit')).toBe('Limits: execution units and dependency chain.');
   },
 
   async 'T3 the unused capacity, and the work that is free'(page) {
@@ -539,6 +539,23 @@ const tasks = {
     await run(page, oneAccumulator + '\n  nop'.repeat(80));
     await expect(page.locator('#headline')).toBeInViewport({ ratio: 0.99 }); // a scroll ends at a full pixel
     expect((await place(page, '#asm')).h).toBeLessThanOrEqual(422);
+  },
+
+  async 'after a run the editor shows the line that limits the code'(page) {
+    const nops = '  nop\n'.repeat(80);
+    await run(page, `${nops}${oneAccumulator}\n${nops}`, 'skylake');
+    const mark = page.locator('#asm-gutter .is-limit');
+    await expect(mark).toHaveText('84');
+    await expect(mark).toBeInViewport({ ratio: 0.99 });
+    await front(page, '#flow'); // the player takes some height
+    await expect(mark).toBeInViewport({ ratio: 0.99 });
+    // the text does not move when the line is in view
+    const top = () => page.locator('#asm').evaluate((e) => e.scrollTop);
+    await page.locator('#asm').evaluate((e) => (e.scrollTop += 30));
+    const before = await top();
+    await page.locator('#run').click();
+    await ran(page);
+    expect(await top()).toBe(before);
   },
 
   async 'code for another architecture than the CPU changes the CPU, and the page says so'(page) {
@@ -1326,6 +1343,7 @@ const defects = {
   'the card says what an instruction waits for, and the line below the slider names the chain': ['render.js', 'filter((w) => w.from === row)', 'filter((w) => w.to === row)'],
   'an edit marks the results as old, and the same text again removes the mark': ['render.js', 'asm.value !== shownModel.source', 'false'],
   'in one column a long code leaves room, and Run brings the answer into the window': ['render.js', "if (model.fromAsm) reveal(document.getElementById('headline'));", ''],
+  'after a run the editor shows the line that limits the code': ['render.js', 'if (model.fromAsm) showLine(', 'if (false) showLine('],
   'code for another architecture than the CPU changes the CPU, and the page says so': ['render.js', ': switched || (isExample', ': (isExample'],
   'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit': ['../style.css', '#timeline { margin-right: 40px; }', ''],
   'the CPU flow: only the instructions of the limit are red': ['render.js', 'red.has(t.instr) ?', 'true ?'],

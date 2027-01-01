@@ -147,10 +147,12 @@ function plainWords(a, model) {
   const bounds = a.mostly ? [a.mostly] : a.limits;
   if (!bounds.length) return a.settled ? [el('p', { className: 'why-text', textContent: 'No single limit explains these cycles: two or more limits add up.' })] : [];
   // of two equal limits, the one that is harder to remove
+  const next = nextOf(a, model);
+  const tie = !equal(a, next) ? '' : next.kind === 'latency' ? ' Another dependency chain takes as long.' : ' Other execution units are as busy.';
   const first = ['dispatch', 'ports', 'latency'].map((kind) => bounds.find((b) => b.kind === kind)).find(Boolean);
   return [
-    el('p', { className: 'why-text' }, bounds.map((b) => whyText(b, a, model)).join(' ')),
-    el('p', { className: 'help-text' }, el('b', { textContent: 'What can help: ' }), `${bounds.length > 1 || equal(a, nextOf(a, model)) ? 'These limits must go together, one alone gives nothing. ' : ''}${helpText(first, a, model)}`),
+    el('p', { className: 'why-text' }, bounds.map((b) => whyText(b, a, model)).join(' ') + tie),
+    el('p', { className: 'help-text' }, el('b', { textContent: 'What can help: ' }), `${bounds.length > 1 || tie ? 'These limits must go together, one alone gives nothing. ' : ''}${helpText(first, a, model)}`),
   ];
 }
 
@@ -198,11 +200,8 @@ export function renderHeadline(a, model) {
     const next = nextOf(a, model);
     const what = next.second ? { latency: 'another dependency chain', ports: 'other execution units' }[next.kind] : nameOf(next);
     const gain = num(a.cycles / next.cycles);
-    p.append(next.cycles
-      ? equal(a, next)
-        ? `${next.kind === 'latency' ? 'Another dependency chain takes as long' : 'Other execution units are as busy'}.`
-        : `Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`
-      : `The model has no other bound for this ${codeWord(a)}.`);
+    if (!next.cycles) p.append(`The model has no other bound for this ${codeWord(a)}.`);
+    else if (!equal(a, next)) p.append(`Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`);
   }
   const which = a.alone ? `one ${per(a)} alone` : `the first ${per(a)}`;
   const figures = el('div', { className: 'figures' },

@@ -1235,6 +1235,9 @@ test('800px viewport: no page-level horizontal scroll, empty or with a full run'
   // the flow diagram scales down to the column instead of scrolling
   const flow = await page.locator('#flow').evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(flow).toBeLessThanOrEqual(0);
+  // the table scrolls, but not the text above it
+  const [table, caption] = await page.locator('#instructions, .instructions caption').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().right));
+  expect(caption).toBeLessThanOrEqual(table);
 });
 
 // Redesign follow-up: every flow-token label must be readable at a normal

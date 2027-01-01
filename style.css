@@ -430,7 +430,9 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
 .bar { display: block; height: 10px; background: var(--heat); }
 .is-limit .bar { background: var(--token); }
 .tag { padding: 0 4px; border: 1px solid; border-radius: 3px; font-weight: 700; }
+#instructions { container-type: inline-size; }
 .instructions { width: 100%; }
+.instructions caption { position: sticky; left: 0; max-width: 100cqi; } /* the table can be wider than its box */
 .instructions th { vertical-align: bottom; }
 .instructions th:nth-child(n+2):nth-child(-n+3), .instructions th:nth-child(6) { text-align: left; }
 .instructions th:nth-child(n+7) { width: 6.5rem; white-space: normal; }

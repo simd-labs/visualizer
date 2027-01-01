@@ -14,7 +14,7 @@ const group = (size, ...tabs) => ({ size, tabs, active: tabs[0] });
 const split = (dir, size, ...kids) => ({ dir, size, kids });
 // the first layout: the editor, and one result at a time beside it
 const RARE = ['validation-panel', 'heatmap-panel', 'tables-panel']; // closed at first
-const start = () => split('row', 1, group(26, 'run-form'), group(74, 'answer', 'compare', 'flow-panel', 'timeline-panel', 'instructions-panel', 'scope', ...RARE));
+const start = () => split('row', 1, group(34, 'run-form'), group(66, 'answer', 'compare', 'flow-panel', 'timeline-panel', 'instructions-panel', 'scope', ...RARE));
 
 export const groupsOf = (n) => (n.tabs ? [n] : n.kids.flatMap(groupsOf));
 const groupOf = (tree, id) => groupsOf(tree).find((g) => g.tabs.includes(id));
