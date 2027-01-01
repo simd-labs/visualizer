@@ -518,6 +518,17 @@ const tasks = {
     await expect(card).toBeHidden();
   },
 
+  async 'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit'(page) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await run(page, oneAccumulator, 'skylake');
+    await front(page, '#timeline');
+    const [chart, waits] = [await place(page, '#timeline'), await place(page, '#wait-col')];
+    expect(waits.w).toBeGreaterThan(20);
+    expect(chart.right).toBeLessThanOrEqual(waits.x);
+    const color = (sel) => page.locator(sel).last().evaluate((e) => getComputedStyle(e).stroke);
+    expect(await color('#timeline path.chain')).not.toBe(await color('#timeline .flow-cur'));
+  },
+
   async 'the CPU flow: only the instructions of the limit are red'(page) {
     await run(page, oneAccumulator);
     await flowInFront(page);
@@ -1280,6 +1291,7 @@ const defects = {
   'the slider and a system with reduced motion draw a cycle without motion': ['render.js', 'if (stillPage.matches) motion = null;', ''],
   'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],
   'the card says what an instruction waits for, and the line below the slider names the chain': ['render.js', 'filter((w) => w.from === row)', 'filter((w) => w.to === row)'],
+  'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit': ['../style.css', '#timeline { margin-right: 40px; }', ''],
   'the CPU flow: only the instructions of the limit are red': ['render.js', 'red.has(t.instr) ?', 'true ?'],
   'the CPU flow: an instruction that loads and calculates stays on the unit that calculates': ['render.js', "=== 'mem') === moves", "=== 'mem') !== moves"],
   'a block of the CPU flow folds to its name and the number of its instructions': ['render.js', '(hidden[fold] ?? 0) + 1', '1'],

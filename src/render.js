@@ -639,12 +639,10 @@ const unitRef = (model, u) => `${model.units[u].name} (${label(model.resources[u
 const totalName = (model) => (model.analysis.block ? 'total/run' : 'total/iter');
 const rowName = (model, i) => (i === model.instructions.length ? totalName(model) : model.instructions[i]);
 
-// Row height of the last timeline draw; the simdref column aligns to it.
-let timelineCellH = 0;
 // the width and the height that style.css leaves to the chart
 function timelineRoom() {
   const host = document.getElementById('timeline');
-  const avail = host.clientWidth > 0 ? host.clientWidth : host.closest('.panel').clientWidth - 34; // panel: 16px padding and 1px border each side; reads 0 while the panel is unshown
+  const avail = host.clientWidth > 0 ? host.clientWidth : host.closest('.panel').clientWidth - 74; // panel: 16px padding and 1px border each side, and 40px for the wait column; reads 0 while the panel is unshown
   return [avail, parseFloat(getComputedStyle(host).maxHeight)];
 }
 let roomDrawn = ''; // the room of the charts at the last draw
@@ -662,7 +660,6 @@ function renderTimeline(model, host, scroll = [0, 0]) {
   if (model.rows.length === 0) {
     host.textContent = 'No instruction retired within the cycle cap, so there is no timeline to draw. Raise the cycle limit when producing the JSON.';
     renderBusy(model);
-    timelineCellH = 0;
     renderWaitCol(model, 0);
     return;
   }
@@ -737,7 +734,6 @@ function renderTimeline(model, host, scroll = [0, 0]) {
   timelineCell = cell;
   host.appendChild(root);
   host.scrollTo(...scroll);
-  timelineCellH = cellH;
   renderWaitCol(model, cellH);
   renderBusy(model);
   updateScrollCue(host);
@@ -774,14 +770,13 @@ function drawChain(model, root, cell, cellH) {
     }
   }
   // the halo gives the line an edge on each bar color
-  for (const [stroke, width] of [[FLOW_COLORS.surface, 5], [FLOW_COLORS.text, 2]]) {
+  for (const [stroke, width] of [[FLOW_COLORS.surface, 5], [FLOW_COLORS.token, 2]]) {
     if (d) root.appendChild(svg('path', { class: 'chain', d, fill: 'none', stroke, 'stroke-width': width, 'pointer-events': 'none' }));
   }
 }
 
-// The wait (cycles) column: one number per row, pinned at the chart box's
-// right edge so it stays visible while the box scrolls horizontally; it
-// scrolls vertically with the rows. The longest wait is bold, unless it is 0.
+// The wait (cycles) column: one number per row, beside the chart box, so it
+// covers no bar; it scrolls vertically with the rows. The longest wait is bold, unless it is 0.
 function renderWaitCol(model, cellH) {
   const col = document.getElementById('wait-col');
   const box = document.getElementById('timeline');
@@ -810,51 +805,6 @@ function renderWaitCol(model, cellH) {
   const sync = () => (col.style.transform = `translateY(${-box.scrollTop}px)`);
   box.addEventListener('scroll', sync);
   sync();
-}
-
-// The simdref column, beside the wait column: one cell per timeline row,
-// the simdref row of the selected CPU for that instruction. A cell shows
-// latency, throughput, uops, ports, source and measured or modeled.
-function renderSimdrefCol(model, cellH, cells) {
-  const col = document.getElementById('simdref-col');
-  const box = document.getElementById('timeline');
-  col.textContent = '';
-  col.hidden = model.rows.length === 0;
-  if (model.rows.length === 0) return;
-  col.style.fontSize = `${Math.min(FONT, cellH)}px`;
-  const head = document.createElement('div');
-  head.className = 'simdref-head';
-  head.style.top = '0px';
-  head.textContent = 'simdref';
-  col.appendChild(head);
-  model.rows.forEach((r, i) => {
-    const d = document.createElement('div');
-    d.className = 'simdref-val';
-    // row i's band in the svg: TOP + i * cellH high cellH, the text centered
-    d.style.top = `${TOP + i * cellH}px`;
-    d.style.height = `${cellH}px`;
-    d.style.lineHeight = `${cellH}px`;
-    d.textContent = cells[r.instr];
-    // a cut-off cell ellipsizes; the title keeps the full value readable
-    d.title = cells[r.instr];
-    col.appendChild(d);
-  });
-  const sync = () => (col.style.transform = `translateY(${-box.scrollTop}px)`);
-  box.addEventListener('scroll', sync);
-  sync();
-  // the cells are hit-testable so their title reads on hover; a wheel over a
-  // cell must still scroll the timeline below, not the column
-  if (!col.dataset.wheel) {
-    col.dataset.wheel = '1';
-    col.addEventListener(
-      'wheel',
-      (e) => {
-        box.scrollBy(e.deltaX, e.deltaY);
-        e.preventDefault();
-      },
-      { passive: false }
-    );
-  }
 }
 
 // One busy bar per unit under the timeline: the share of the run the unit
@@ -1786,15 +1736,13 @@ function renderValidation(ann) {
   );
 }
 
-// Resolve the simdref rows for the run, then fill the column and the
+// Resolve the simdref rows for the run, then fill the
 // validation view. A lookup failure shows "simdref data unavailable" and
 // the page keeps working.
 let simdrefGen = 0;
 function renderSimdref(model, json) {
   const gen = ++simdrefGen;
   const check = document.getElementById('model-check');
-  const fill = (cells) => renderSimdrefCol(model, timelineCellH, cells);
-  fill(new Array(model.instructions.length).fill('…'));
   renderValidation(undefined);
   // only a warning is a part of the short answer
   const say = (text) => {
@@ -1815,13 +1763,11 @@ function renderSimdref(model, json) {
     const records = await loadRecords(rt.data, keys);
     if (gen !== simdrefGen) return;
     const ann = buildAnnotations(model, json, keys, records, coreKey);
-    fill(ann.cells);
     renderValidation(ann);
     say(modelCheck(ann, model));
     document.getElementById('instructions').replaceChildren(renderInstructions(model.analysis, model, ann));
   })().catch(() => {
     if (gen !== simdrefGen) return;
-    fill(new Array(model.instructions.length).fill('unknown'));
     renderValidation(null);
     say('The check of the instruction values is not possible: simdref data unavailable.');
   });

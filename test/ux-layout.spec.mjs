@@ -72,9 +72,9 @@ for (const [w, h] of SIZES) {
       if (m.editorBeside) {
         expect(m.minFlowText, 'flow text').toBeGreaterThanOrEqual(12);
       } else {
-        // stacked: the timeline is full width below the flow
+        // stacked: the timeline has the width of the page less the wait column, below the flow
         expect(m.sideBySide, `flow beside timeline at ${w}`).toBe(false);
-        expect(m.tlClientW, 'stacked timeline width').toBeGreaterThanOrEqual(w - 90);
+        expect(m.tlClientW, 'stacked timeline width').toBeGreaterThanOrEqual(w - 130);
       }
     });
 

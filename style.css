@@ -37,7 +37,7 @@
   --token-hollow: #fff;
   --token-plain: #475569;
   --token-plain-edge: #1e293b;
-  --cursor: #dc2626;
+  --cursor: var(--accent);
   --cursor-halo: #fff;
   --unit-int: #2563eb;
   --unit-branch: #1e3a8a;
@@ -77,7 +77,7 @@
   --token-hollow: #131c30;
   --token-plain: #94a3b8;
   --token-plain-edge: #cbd5e1;
-  --cursor: #f87171;
+  --cursor: var(--accent);
   --cursor-halo: #0b1220;
   --unit-int: #60a5fa;
   --unit-branch: #bfdbfe;
@@ -119,7 +119,7 @@
     --token-hollow: #131c30;
     --token-plain: #94a3b8;
     --token-plain-edge: #cbd5e1;
-    --cursor: #f87171;
+    --cursor: var(--accent);
     --cursor-halo: #0b1220;
     --unit-int: #60a5fa;
     --unit-branch: #bfdbfe;
@@ -570,7 +570,8 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 /* the flow legend sits under the diagram, so the diagram starts right under its heading */
 #flow-legend { margin: 0.2rem 0 0; }
 .legend i { display: inline-block; width: 14px; height: 14px; margin-right: 0.3em; vertical-align: middle; }
-.legend .swatch-chain { display: inline-block; width: 14px; height: 3px; margin-right: 0.3em; vertical-align: middle; background: var(--text); }
+.legend .swatch-chain { display: inline-block; width: 14px; height: 3px; margin-right: 0.3em; vertical-align: middle; background: var(--token); }
+.legend .swatch-cursor { display: inline-block; width: 2px; height: 14px; margin-right: 0.3em; vertical-align: middle; background: var(--accent); }
 .legend i.swatch-token { background: var(--token-plain); }
 .legend i.swatch-limit { background: var(--token); }
 .legend i.swatch-latency { background: var(--token-hollow); opacity: 0.6; border: 1px dashed var(--token-plain-edge); }
@@ -583,23 +584,12 @@ h3 { font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
 .legend i.swatch-vec { border-color: var(--unit-vec); }
 .legend i.swatch-mem { border-color: var(--unit-mem); }
 .legend i.swatch-slow { border: 2px dashed var(--unit-slow); }
-/* the wait (cycles) column overlays the timeline box's right edge: it never
+/* the wait (cycles) column has its place beside the timeline box: it never
    scrolls horizontally, and render.js translates it with the box's scrollTop */
-#wait-col { position: absolute; right: 0; top: 0; bottom: 0; width: 34px; overflow: hidden; font: 13px var(--font-mono); text-align: right; pointer-events: none; background: linear-gradient(to left, var(--surface) 60%, transparent); }
+#timeline { margin-right: 40px; }
+#wait-col { position: absolute; right: 0; top: 0; bottom: 0; width: 34px; overflow: hidden; font: 13px var(--font-mono); text-align: right; }
 #wait-col div { position: absolute; right: 2px; left: 0; }
 #wait-col .wait-head { color: var(--text-secondary); background: var(--surface); }
-/* the simdref column rides left of the wait column; a cut-off cell
-   ellipsizes, its title carries the full value, and the validation
-   table below carries every field */
-#simdref-col { position: absolute; right: 34px; top: 0; bottom: 0; width: min(300px, calc(100% - 40px)); overflow: hidden; font: 11px var(--font-mono); text-align: right; pointer-events: none; background: linear-gradient(to left, var(--surface) 60%, transparent); }
-#simdref-col div { position: absolute; right: 2px; left: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* the column stays click-through so the timeline below keeps its events;
-   the cells take pointer events back so a cut-off value reads on hover */
-#simdref-col .simdref-val { pointer-events: auto; }
-#simdref-col .simdref-head { color: var(--text-secondary); }
-/* in a narrow panel the column would hide the chart; the validation table has the same values */
-#timeline-panel { container-type: inline-size; }
-@container (max-width: 800px) { #simdref-col { display: none; } }
 .swatch-wait { background-color: var(--stage-wait); }
 .swatch-exec { background-color: var(--stage-exec); }
 .swatch-done { background-color: var(--stage-done); }

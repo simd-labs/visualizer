@@ -6,7 +6,6 @@ import {
   mcaInfo,
   coreKeyFor,
   refRowFor,
-  columnCell,
   buildAnnotations,
   archOf,
   mnemonicOfKey,
@@ -47,22 +46,12 @@ test('coreKeyFor maps an llvm -mcpu name and never guesses a tie', () => {
   assert.equal(coreKeyFor(cores, 'no-such-cpu'), null);
 });
 
-test('columnCell shows the row and "unknown" when none resolves', () => {
-  assert.equal(columnCell(null), 'unknown');
-  assert.equal(columnCell(refRowFor(records['x86:adcx (r64, r64)'], 'ZEN4')), '1c 0.38tp 1u uops.info measured');
+test('a core without a row has no values', () => {
   assert.equal(refRowFor(records['x86:adcx (r64, r64)'], 'ICX'), null);
-  assert.equal(columnCell(refRowFor(records['x86:vpermd (ymm, ymm, ymm)'], 'ICX')), '3c 1tp intel-guide modeled');
 });
 
-test('the ZEN4 column values, differences and summary', () => {
+test('the ZEN4 differences and summary', () => {
   const ann = buildAnnotations(model, json, keys, records, 'ZEN4');
-  assert.deepEqual(ann.cells, [
-    '4c 0.50tp 1u 1*FP12 uops.info measured',
-    '1c 0.50tp 1u 1*FP12 uops.info measured',
-    '7c 0.33tp 1u uops.info measured',
-    '1c 0.38tp 1u uops.info measured',
-    'unknown',
-  ]);
   // differences are llvm-mca minus simdref
   near(ann.rows[0].diff.latency, 0);
   near(ann.rows[0].diff.rthroughput, 0.5);
@@ -80,13 +69,6 @@ test('the ZEN4 column values, differences and summary', () => {
 
 test('modeled rows are labeled modeled and count as no measured row', () => {
   const ann = buildAnnotations(model, json, keys, records, 'ICX');
-  assert.deepEqual(ann.cells, [
-    '3c 1tp intel-guide modeled',
-    '6c 0.54tp intel-guide modeled',
-    '6c 0.57tp intel-guide modeled',
-    'unknown',
-    'unknown',
-  ]);
   assert.equal(ann.rows[0].ref.kind, 'modeled');
   near(ann.rows[0].diff.latency, 1);
   assert.equal(ann.rows[0].diff.uops, null);

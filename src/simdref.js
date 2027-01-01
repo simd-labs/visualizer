@@ -57,21 +57,6 @@ export function refRowFor(record, coreKey) {
   return null;
 }
 
-// The annotation column's text for one row: latency, throughput, uops,
-// ports, source and measured or modeled. "-" is the export's absent value.
-// No row resolves to "unknown".
-export function columnCell(row) {
-  if (!row) return 'unknown';
-  const parts = [];
-  for (const [value, suffix] of [[row.latency, 'c'], [row.tpLoop, 'tp'], [row.uops, 'u']]) {
-    if (value !== undefined && value !== null && value !== '' && value !== '-') parts.push(String(value) + suffix);
-  }
-  for (const value of [row.ports, row.source, row.sourceKind]) {
-    if (value !== undefined && value !== null && value !== '' && value !== '-') parts.push(String(value));
-  }
-  return parts.length ? parts.join(' ') : 'unknown';
-}
-
 // The difference, llvm-mca minus simdref; null when either side has no number.
 function diffNum(a, b) {
   const x = num(a);
@@ -79,13 +64,12 @@ function diffNum(a, b) {
   return x === null || y === null ? null : x - y;
 }
 
-// Everything the column and the validation view show for one run. keys
+// Everything the validation view shows for one run. keys
 // are the per-instruction catalog keys, records maps a key to its detail
 // chunk record. Differences are llvm-mca minus simdref. The summary
 // counts measured rows within 1 cycle and lines with no measured row.
 export function buildAnnotations(model, json, keys, records, coreKey) {
   const info = mcaInfo(json);
-  const cells = [];
   const rows = [];
   let within1 = 0;
   let noMeasured = 0;
@@ -93,7 +77,6 @@ export function buildAnnotations(model, json, keys, records, coreKey) {
     const key = keys ? keys[i] : null;
     const record = key && records ? records[key] : null;
     const ref = refRowFor(record, coreKey);
-    cells.push(columnCell(ref));
     const mca = info[i] || null;
     const diff = {
       latency: diffNum(mca && mca.latency, ref && ref.latency),
@@ -125,7 +108,7 @@ export function buildAnnotations(model, json, keys, records, coreKey) {
     if (measured && diff.latency !== null && Math.abs(diff.latency) <= 1) within1 += 1;
     if (!measured) noMeasured += 1;
   }
-  return { cells, rows, summary: { within1, noMeasured, total: model.instructions.length } };
+  return { rows, summary: { within1, noMeasured, total: model.instructions.length } };
 }
 
 // The architecture key the identity worker expects, from an llvm triple.
