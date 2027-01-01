@@ -86,34 +86,23 @@ const CLASSES = {
   ],
 };
 
-// "Zn4Store0" -> "Store 0", "V2UnitL23" -> "L 23", "LNLPPort00" -> "Port 00",
-// "C1UUnitV0" -> "V 0". Prefixes strip one pattern at a time, in order;
-// role keywords (Port, Pipe, Div...) never strip.
-const KEEP = new Set(['Port', 'Pipe', 'Div', 'LS', 'LDST', 'IEU', 'FPU', 'AGLU', 'FP', 'MAC', 'ALU', 'MUL', 'EXQ', 'Branch', 'Load', 'Store']);
-const PREFIXES = [
-  /^[A-Z]+(?=[A-Z][a-z])/,   // LNLP before a mixed-case word
-  /^VLEN\d+(?=[A-Z][a-z])/,  // VLEN512SiFive -> SiFive...
-  /^[A-Z][a-z]+\d*(?=\S)/,   // vendor words, optional digits: Si, Five7, Unit
-  /^[A-Z]\d+[A-Z]?(?=[A-Z]|\d)/,   // C1U, V3, M5, A510 (never letters into the name)
-  /^[A-Z]{2,}\d*(?=[A-Z][a-z])/, // SMX before a mixed-case word
-];
-function humanize(base) {
-  let s = base;
-  for (;;) {
-    const p = PREFIXES.find((re) => {
-      const m = re.exec(s);
-      // KEEP guards the letter stem, so "Port0" counts as the keyword "Port"
-      return m && m[0].length < s.length && !KEEP.has(m[0].replace(/\d+/g, ''));
-    });
-    if (!p) break;
-    const m = p.exec(s);
-    s = s.slice(m[0].length);
-  }
-  if (!s) s = base;
+// The words of the hand-written rules for the same units.
+const TITLES = { Div: 'Divider', 'Int Div': 'Integer divider', 'Float Div': 'FP divider', 'FP Divider': 'FP divider', Mul: 'Multiplier', 'FP Multiplier': 'FP multiplier', 'Mul Div': 'Multiplier and divider', 'F Mul Div': 'FP multiplier and divider', Mem: 'Memory' };
+
+// The model prefix is what all unit names of a model share, up to the start of a word:
+// "Zn4" of "Zn4Store0" and "Zn4ALU1", "LNLP" of "LNLPPort00" and "LNLPVPort00".
+function prefixOf(bases) {
+  let p = bases.reduce((a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(0, i); });
+  while (p && bases.some((b) => !/^_?[A-Z]/.test(b.slice(p.length)))) p = p.slice(0, -1);
+  return p;
+}
+
+// "Store0" -> "Store 0", "VPort00" -> "V Port 00"
+function titleOf(s) {
   const name = s
     .replace(/([A-Za-z])(\d+)$/, '$1 $2')
     .replace(/([a-z])([A-Z\d])|([A-Z])([A-Z][a-z])|(\d)([A-Za-z])/g, (_m, a, b, c, d, e, f) => `${a || c || e} ${b || d || f}`);
-  return name[0].toUpperCase() + name.slice(1);
+  return TITLES[name] ?? name[0].toUpperCase() + name.slice(1);
 }
 
 function run(triple, cpu, asm) {
@@ -195,9 +184,10 @@ for (const g of ordered) {
     const kids = [...new Set(m[2])].map((d) => m[1] + d);
     if (kids.every((k) => use.has(k))) for (const k of kids) for (const w of use.get(k)) if (!words.includes(w)) words.push(w);
   }
-  // 3. Heads: strip vendor and model prefixes, split camelCase and digits;
+  // 3. Heads: strip the model prefix, split camelCase and digits;
   // digit groups take their children's heads ("Zn4AGU01" -> "AGU0/AGU1").
-  const heads = new Map(bases.map((b) => [b, humanize(b)]));
+  const prefix = prefixOf(bases);
+  const heads = new Map(bases.map((b) => [b, titleOf(b.slice(prefix.length).replace(/^(_|Unit)/, ''))]));
   for (const [b, head] of [...heads]) {
     if (!/\d{2,}$/.test(head)) continue;
     const m = /^(.*?)(\d{2,})$/.exec(b);
@@ -213,7 +203,8 @@ for (const g of ordered) {
     // The visible sub-label caps at three short role words, +N counts the
     // rest; full carries every role for the tooltip.
     const show = words.slice(0, 3).join(', ');
-    const display = words.length ? `${heads.get(b)} (${show}${words.length > 3 ? ` +${words.length - 3}` : ''})` : `${b} (unknown)`;
+    const head = heads.get(b);
+    const display = !words.length ? `${b} (unknown)` : show === head.toLowerCase() ? head : `${head} (${show}${words.length > 3 ? ` +${words.length - 3}` : ''})`;
     let label = `${family}~${b.replace(/[^A-Za-z0-9_-]/g, '_')}`;
     for (let i = 2; usedLabels.has(label); i++) label = `${family}~${b.replace(/[^A-Za-z0-9_-]/g, '_')}_${i}`;
     usedLabels.add(label);

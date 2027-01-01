@@ -323,8 +323,8 @@ const tasks = {
     expect((await cells(page, '.free')).filter((r) => r[1]?.startsWith('-'))).toEqual([]);
     await run(page, 'loop:\n  vdivps %zmm1, %zmm2, %zmm3\n  decq %rcx\n  jne loop', 'skylake-avx512');
     const free = await cells(page, '.free');
-    expect(free.map((r) => r[0])).toContain('Divider');
-    expect(free.at(-1)[0]).toBe('Not used: Port 2, Port 3, Port 4 and Port 7');
+    expect(free.map((r) => r[0])).toContain('FP divider');
+    expect(free.at(-1)[0]).toBe('Not used: Integer divider, Port 2, Port 3, Port 4 and Port 7');
   },
 
   async 'the copies that fit use the measured cycles of an instruction'(page) {
@@ -1234,7 +1234,7 @@ const defects = {
   'the chain row names the carry that dec keeps': ['answer.js', "const CARRY = ['adc', ", 'const CARRY = ['],
   'the cycles of a chain belong to the instruction that needs them': ['answer.js', 'leave.write - (enter.write - enter.latency)', 'leave.latency'],
   'the lines of code from gcc, which has other names than llvm-mca': ['render.js', 'json.CodeRegions[0].LoopBoundsView.Lines', 'null'],
-  'the free capacity: no value below 0, and each name one time': ['answer.js', '!shown.has(model.units[u].name)', '!seen.has(u)'],
+  'the free capacity: no value below 0, and each name one time': ['answer.js', '!seen.has(u) && ', ''],
   'the copies that fit use the measured cycles of an instruction': ['answer.js', 'roomFor(a, k, measured)', 'roomFor(a, k)'],
   'the elements belong to one text, a new text starts without them': ['render.js', 'same?.elements ?? null', 'current?.elements ?? null'],
   'the comparison shows the code and the memory order of A and B': ['answer.js', 'if (A.analysis.alias !== B.analysis.alias)', 'if (false)'],

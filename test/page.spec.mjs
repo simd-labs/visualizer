@@ -1539,9 +1539,8 @@ test('skylake: the dividers fold into the int band as dashed slow units', async 
   await page.goto('/');
   await runFixtureLoop(page, 'loop.s', 'skylake');
   const slow = page.locator('#flow svg .flow-unit[data-kind="slow"]');
-  await expect(slow).toHaveCount(2);
   await expect(slow.locator('rect').first()).toHaveAttribute('stroke-dasharray', '4 3');
-  await expect(slow.first().locator('text').first()).toHaveText('Divider');
+  expect(await slow.evaluateAll((l) => l.map((g) => g.querySelector('text').textContent))).toEqual(['Integer divider', 'FP divider']);
   // port columns show "Port N" with the role lines underneath, abbreviations spelled out
   const p0 = page.locator('#flow svg .flow-unit', { hasText: 'Port 0' });
   await expect(p0.locator('text.role')).toHaveText(['arithmetic logic unit', 'vector arithmetic logic unit+FMA']);

@@ -128,12 +128,20 @@ test('no display name is generic without a role or an unknown mark', () => {
   }
 });
 
+// Bug class: the strip of the vendor prefix ate a part of the word, so SBDivider was "R" and C4GM7ALU0 was "LU 0".
+test('a display name has each word of the unit in full', () => {
+  const words = ['Divider', 'Multiplier', 'Load', 'Store', 'Branch', 'ALU', 'AGU', 'FPU', 'LSU'];
+  const rules = names.rules.flatMap((r) => words.filter((w) => new RegExp(`${w}\\d?\\$$`).test(r.match)).map((w) => [r, w]));
+  assert.ok(rules.length > 80, `only ${rules.length} rules end in one of the words`);
+  for (const [r, w] of rules) assert.ok(r.display.split(' (')[0].toLowerCase().includes(w.toLowerCase()), `${r.label}: ${JSON.stringify(r.display)} names ${r.match}`);
+});
+
 // Every CPU the page offers: run one probe through stock llvm-mca and check
 // that each resource in its JSON resolves to a table entry, never the humanize
 // fallback. Mutation check: revert one generated rule's display to its raw
 // name (no parens) and both this and the generic-title test fail.
 // CPUs with the same resource list have the same sched model, so they show the same names.
-test('every page CPU has an entry for every unit its probe JSON shows, the same for each CPU of a model', (t) => {
+test('every page CPU has an entry for every unit its probe JSON shows, the same for each CPU of a model and another for each unit', (t) => {
   const models = new Map();
   const cpus = JSON.parse(readFileSync(new URL('../cpus.json', import.meta.url), 'utf8'));
   const MCA = process.env.MCA || 'llvm-mca-23';
@@ -154,6 +162,8 @@ test('every page CPU has an entry for every unit its probe JSON shows, the same 
       }
       const model = j.TargetInfo.Resources.join('\n');
       const shown = j.TargetInfo.Resources.map((raw) => lookup(cpu, raw).display);
+      const own = j.TargetInfo.Resources.map((raw) => lookup(cpu, raw).name);
+      assert.deepEqual(own.filter((n, i) => own.indexOf(n) !== i), [], `${triple}/${cpu}: names of two units`);
       const first = models.get(model) ?? models.set(model, { cpu, shown }).get(model);
       assert.deepEqual(shown, first.shown, `${triple}/${cpu}: other names than ${first.cpu}, which has the same units`);
     }

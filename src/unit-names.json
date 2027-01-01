@@ -1073,7 +1073,7 @@
    }
   },
   {
-   "label": "SKL dividers",
+   "label": "SKL integer divider",
    "family": "intel-skylake",
    "cpus": [
     "skylake",
@@ -1085,8 +1085,8 @@
     "skylake_avx512",
     "x86-64-v4"
    ],
-   "match": "^SK[LX](FP)?Divider$",
-   "display": "Divider",
+   "match": "^SK[LX]Divider$",
+   "display": "Integer divider",
    "cluster": "other",
    "port": null,
    "source": {
@@ -1098,7 +1098,32 @@
    }
   },
   {
-   "label": "ICX dividers",
+   "label": "SKL FP divider",
+   "family": "intel-skylake",
+   "cpus": [
+    "skylake",
+    "skylake-avx512",
+    "skx",
+    "cascadelake",
+    "cooperlake",
+    "cannonlake",
+    "skylake_avx512",
+    "x86-64-v4"
+   ],
+   "match": "^SK[LX]FPDivider$",
+   "display": "FP divider",
+   "cluster": "other",
+   "port": null,
+   "source": {
+    "type": "vendor-pdf",
+    "url": "https://cdrdv2-public.intel.com/814198/248966-Optimization-Reference-Manual-V1-049.pdf",
+    "section": "Intel 64 and IA-32 Architectures Optimization Reference Manual (Order 248966-049, Jan 2024)",
+    "quote": "Table 2-11. Dispatch Port and Execution Stacks of the Skylake Client Microarchitecture\nPort 0 Port 1 Port 2, 3 Port 4 Port 5 Port 6 Port 7",
+    "note": "Golden Cove port list: \"Table 2-1. Dispatch Port and Execution Stacks of the Golden Cove Microarchitecture\", ports 0-11."
+   }
+  },
+  {
+   "label": "ICX integer divider",
    "family": "intel-icelake",
    "cpus": [
     "icelake-client",
@@ -1108,8 +1133,8 @@
     "icelake_client",
     "icelake_server"
    ],
-   "match": "^ICX(FP)?Divider$",
-   "display": "Divider (in-pipe)",
+   "match": "^ICXDivider$",
+   "display": "Integer divider (in-pipe)",
    "cluster": "other",
    "port": null,
    "source": {
@@ -2487,7 +2512,7 @@
     "sifive-p670"
    ],
    "match": "^SiFiveP600V(LD|ST)$",
-   "display": "VLD/VST (vector load/store)",
+   "display": "V$1 (vector load/store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -2507,7 +2532,7 @@
     "sifive-p670"
    ],
    "match": "^SiFiveP600V(Float)?Div$",
-   "display": "VDiv/VFloatDiv",
+   "display": "V$1Div",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -2517,7 +2542,7 @@
    }
   },
   {
-   "label": "ICX dividers",
+   "label": "ICX FP divider",
    "family": "intel-icelake",
    "cpus": [
     "icelake-client",
@@ -2527,8 +2552,8 @@
     "icelake_client",
     "icelake_server"
    ],
-   "match": "^ICX(FP)?Divider$",
-   "display": "Divider",
+   "match": "^ICXFPDivider$",
+   "display": "FP divider (in-pipe)",
    "cluster": "other",
    "port": null,
    "source": {
@@ -2655,7 +2680,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPBR$",
-   "display": "XIPBR (branch)",
+   "display": "BR (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -2672,7 +2697,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPEAGA$",
-   "display": "XIPEAGA (ALU, mul, load +1)",
+   "display": "EAGA (ALU, mul, load +1)",
    "full": "ALU / mul / load / store",
    "cluster": "mem",
    "port": null,
@@ -2690,7 +2715,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPEAGB$",
-   "display": "XIPEAGB (ALU, mul, load +1)",
+   "display": "EAGB (ALU, mul, load +1)",
    "full": "ALU / mul / load / store",
    "cluster": "mem",
    "port": null,
@@ -2708,7 +2733,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPEXA$",
-   "display": "XIPEXA (ALU, shift, mul)",
+   "display": "EXA (ALU, shift, mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -2725,7 +2750,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPEXB$",
-   "display": "XIPEXB (ALU, shift, mul +1)",
+   "display": "EXB (ALU, shift, mul +1)",
    "full": "ALU / shift / mul / div",
    "cluster": "int",
    "port": null,
@@ -2743,7 +2768,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPFLA$",
-   "display": "XIPFLA (FP add, FP mul, FMA +4)",
+   "display": "FLA (FP add, FP mul, FMA +4)",
    "full": "FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -2761,7 +2786,7 @@
     "fujitsu-monaka"
    ],
    "match": "^A64FXIPFLB$",
-   "display": "XIPFLB (FP add, FP mul, FMA +2)",
+   "display": "FLB (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -3123,7 +3148,7 @@
     "neoverse-n3"
    ],
    "match": "^N3UnitL01$",
-   "display": "1 (load, store)",
+   "display": "L 01 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -3549,7 +3574,7 @@
     "cyclone"
    ],
    "match": "^CyUnitIntDiv$",
-   "display": "V (div)",
+   "display": "Integer divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -3823,7 +3848,7 @@
     "neoverse-v3ae"
    ],
    "match": "^V3AEUnitL12$",
-   "display": "2 (load)",
+   "display": "L 12 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -4094,7 +4119,7 @@
     "c1-nano"
    ],
    "match": "^C1NanoUnitDiv$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -4110,7 +4135,7 @@
     "c1-nano"
    ],
    "match": "^C1NanoUnitLd1$",
-   "display": "1 (load)",
+   "display": "Ld 1 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -4126,7 +4151,7 @@
     "c1-nano"
    ],
    "match": "^C1NanoUnitLdSt$",
-   "display": "St (load, store)",
+   "display": "Ld St (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -4320,7 +4345,7 @@
     "c1-premium"
    ],
    "match": "^C1PUnitL23$",
-   "display": "3 (load)",
+   "display": "L 23 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -4819,7 +4844,7 @@
     "c1-ultra"
    ],
    "match": "^C1UUnitL23$",
-   "display": "3 (load)",
+   "display": "L 23 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -5130,7 +5155,7 @@
     "cortex-a320"
    ],
    "match": "^CortexA320UnitDiv$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -5146,7 +5171,7 @@
     "cortex-a320"
    ],
    "match": "^CortexA320UnitLdSt$",
-   "display": "St (load, store)",
+   "display": "Ld St (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -5290,7 +5315,7 @@
     "neoverse-e1"
    ],
    "match": "^A53UnitDiv$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -5354,7 +5379,7 @@
     "neoverse-e1"
    ],
    "match": "^A53UnitLdSt$",
-   "display": "St (load, store)",
+   "display": "Ld St (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -5451,7 +5476,7 @@
     "generic"
    ],
    "match": "^CortexA510UnitDiv$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -5470,7 +5495,7 @@
     "generic"
    ],
    "match": "^CortexA510UnitLd1$",
-   "display": "1 (load)",
+   "display": "Ld 1 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -5489,7 +5514,7 @@
     "generic"
    ],
    "match": "^CortexA510UnitLdSt$",
-   "display": "St (load, store)",
+   "display": "Ld St (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -5816,7 +5841,7 @@
     "neoverse-v3"
    ],
    "match": "^V3UnitL12$",
-   "display": "2 (load)",
+   "display": "L 12 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -8554,7 +8579,7 @@
     "rigel"
    ],
    "match": "^OlympusUnitV45$",
-   "display": "5 (FP add, FP mul, FMA +2)",
+   "display": "V 45 (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / shuffle / vec int",
    "cluster": "vec",
    "port": null,
@@ -8571,7 +8596,7 @@
     "oryon-1"
    ],
    "match": "^ORYONFP0I4$",
-   "display": "ORYONFP0 I 4 (cvt)",
+   "display": "FP0 I 4 (cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -8587,7 +8612,7 @@
     "oryon-1"
    ],
    "match": "^ORYONFP1I5$",
-   "display": "ORYONFP1 I 5 (cvt)",
+   "display": "FP1 I 5 (cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -8635,7 +8660,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP0$",
-   "display": "ORYONP 0 (ALU, shift, branch)",
+   "display": "P 0 (ALU, shift, branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -8651,7 +8676,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP1$",
-   "display": "ORYONP 1 (ALU, shift, branch)",
+   "display": "P 1 (ALU, shift, branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -8667,7 +8692,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP2$",
-   "display": "ORYONP 2 (ALU, shift, div)",
+   "display": "P 2 (ALU, shift, div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -8683,7 +8708,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP3$",
-   "display": "ORYONP 3 (ALU, shift)",
+   "display": "P 3 (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -8699,7 +8724,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP4$",
-   "display": "ORYONP 4 (ALU, shift, mul)",
+   "display": "P 4 (ALU, shift, mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -8715,7 +8740,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP5$",
-   "display": "ORYONP 5 (ALU, shift, mul)",
+   "display": "P 5 (ALU, shift, mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -8827,7 +8852,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP12FP0$",
-   "display": "ORYONP12 FP 0 (FP add, FP mul, FMA +2)",
+   "display": "P12 FP 0 (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / shuffle / vec int",
    "cluster": "vec",
    "port": null,
@@ -8844,7 +8869,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP13FP1$",
-   "display": "ORYONP13 FP 1 (FP add, FP mul, FMA +2)",
+   "display": "P13 FP 1 (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / shuffle / vec int",
    "cluster": "vec",
    "port": null,
@@ -8861,7 +8886,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP14FP2$",
-   "display": "ORYONP14 FP 2 (FP add, FP mul, FMA +2)",
+   "display": "P14 FP 2 (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / shuffle / vec int",
    "cluster": "vec",
    "port": null,
@@ -8878,7 +8903,7 @@
     "oryon-1"
    ],
    "match": "^ORYONP15FP3$",
-   "display": "ORYONP15 FP 3 (FP add, FP mul, FMA +3)",
+   "display": "P15 FP 3 (FP add, FP mul, FMA +3)",
    "full": "FP add / FP mul / FMA / FP div / shuffle / vec int",
    "cluster": "vec",
    "port": null,
@@ -8895,7 +8920,7 @@
     "oryon-1"
    ],
    "match": "^ORYONST0$",
-   "display": "ORYONST 0 (store)",
+   "display": "ST 0 (store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -8911,7 +8936,7 @@
     "oryon-1"
    ],
    "match": "^ORYONST1$",
-   "display": "ORYONST 1 (store)",
+   "display": "ST 1 (store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -8930,7 +8955,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitALU$",
-   "display": "THXT8 XUnit ALU (ALU, shift)",
+   "display": "ALU (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -8949,7 +8974,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitBr$",
-   "display": "THXT8 XUnit Br (branch)",
+   "display": "Br (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -8968,7 +8993,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitDiv$",
-   "display": "THXT8 XUnit Div (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -8987,7 +9012,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitFPALU$",
-   "display": "THXT8 XUnit FPALU (FP add, FP mul, shuffle +2)",
+   "display": "FPALU (FP add, FP mul, shuffle +2)",
    "full": "FP add / FP mul / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -9007,7 +9032,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitFPMDS$",
-   "display": "THXT8 XUnit FPMDS (FMA, FP div)",
+   "display": "FPMDS (FMA, FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -9026,7 +9051,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitLdSt$",
-   "display": "THXT8 XUnit Ld St (load, store)",
+   "display": "Ld St (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9045,7 +9070,7 @@
     "thunderxt88"
    ],
    "match": "^THXT8XUnitMAC$",
-   "display": "THXT8 XUnit MAC (mul)",
+   "display": "MAC (mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -9061,7 +9086,7 @@
     "thunderx2t99"
    ],
    "match": "^THX2T99P0$",
-   "display": "THX2 T99 P 0 (ALU, shift, mul +8)",
+   "display": "P 0 (ALU, shift, mul +8)",
    "full": "ALU / shift / mul / store / FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "mem",
    "port": null,
@@ -9078,7 +9103,7 @@
     "thunderx2t99"
    ],
    "match": "^THX2T99P1$",
-   "display": "THX2 T99 P 1 (ALU, shift, mul +9)",
+   "display": "P 1 (ALU, shift, mul +9)",
    "full": "ALU / shift / mul / div / store / FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "mem",
    "port": null,
@@ -9095,7 +9120,7 @@
     "thunderx2t99"
    ],
    "match": "^THX2T99P2$",
-   "display": "THX2 T99 P 2 (ALU, shift, mul +2)",
+   "display": "P 2 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / branch / store",
    "cluster": "branch",
    "port": null,
@@ -9128,7 +9153,7 @@
     "thunderx2t99"
    ],
    "match": "^THX2T99P4$",
-   "display": "THX2 T99 P 4 (load, store)",
+   "display": "P 4 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9144,7 +9169,7 @@
     "thunderx2t99"
    ],
    "match": "^THX2T99P5$",
-   "display": "THX2 T99 P 5 (load, store)",
+   "display": "P 5 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9160,7 +9185,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P0$",
-   "display": "THX3 T110 P 0 (ALU, shift, mul +1)",
+   "display": "P 0 (ALU, shift, mul +1)",
    "full": "ALU / shift / mul / store",
    "cluster": "mem",
    "port": null,
@@ -9177,7 +9202,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P1$",
-   "display": "THX3 T110 P 1 (ALU, shift, mul +2)",
+   "display": "P 1 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / div / store",
    "cluster": "mem",
    "port": null,
@@ -9194,7 +9219,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P2$",
-   "display": "THX3 T110 P 2 (ALU, shift, mul +2)",
+   "display": "P 2 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / branch / store",
    "cluster": "branch",
    "port": null,
@@ -9211,7 +9236,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P3$",
-   "display": "THX3 T110 P 3 (ALU, shift, mul +2)",
+   "display": "P 3 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / branch / store",
    "cluster": "branch",
    "port": null,
@@ -9228,7 +9253,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P4$",
-   "display": "THX3 T110 P 4 (load, store)",
+   "display": "P 4 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9244,7 +9269,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P5$",
-   "display": "THX3 T110 P 5 (load, store)",
+   "display": "P 5 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9260,7 +9285,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P6FP0$",
-   "display": "THX3 T110 P6 FP 0 (FP add, FP mul, FMA +4)",
+   "display": "P6 FP 0 (FP add, FP mul, FMA +4)",
    "full": "FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -9277,7 +9302,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P7FP1$",
-   "display": "THX3 T110 P7 FP 1 (FP add, FP mul, FMA +4)",
+   "display": "P7 FP 1 (FP add, FP mul, FMA +4)",
    "full": "FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -9294,7 +9319,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P8FP2$",
-   "display": "THX3 T110 P8 FP 2 (FP add, FP mul, FMA +4)",
+   "display": "P8 FP 2 (FP add, FP mul, FMA +4)",
    "full": "FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -9311,7 +9336,7 @@
     "thunderx3t110"
    ],
    "match": "^THX3T110P9FP3$",
-   "display": "THX3 T110 P9 FP 3 (FP add, FP mul, FMA +4)",
+   "display": "P9 FP 3 (FP add, FP mul, FMA +4)",
    "full": "FP add / FP mul / FMA / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -9410,7 +9435,7 @@
     "tsv110"
    ],
    "match": "^TSV110UnitLd0St$",
-   "display": "St (load, store)",
+   "display": "Ld 0St (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9426,7 +9451,7 @@
     "tsv110"
    ],
    "match": "^TSV110UnitLd1$",
-   "display": "1 (load)",
+   "display": "Ld 1 (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9749,7 +9774,7 @@
     "spacemit-x60"
    ],
    "match": "^SMX60_FP$",
-   "display": "SMX60_FP (FP add, FP mul, FMA +1)",
+   "display": "FP (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / FP div",
    "cluster": "vec",
    "port": null,
@@ -9769,7 +9794,7 @@
     "spacemit-x60"
    ],
    "match": "^SMX60_IEUA$",
-   "display": "SMX60_IEUA (ALU, shift, branch +1)",
+   "display": "IEUA (ALU, shift, branch +1)",
    "full": "ALU / shift / branch / cvt",
    "cluster": "branch",
    "port": null,
@@ -9789,7 +9814,7 @@
     "spacemit-x60"
    ],
    "match": "^SMX60_IEUB$",
-   "display": "SMX60_IEUB (ALU, shift, cvt)",
+   "display": "IEUB (ALU, shift, cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -9808,7 +9833,7 @@
     "spacemit-x60"
    ],
    "match": "^SMX60_LS$",
-   "display": "SMX60_LS (load, store)",
+   "display": "LS (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -9846,7 +9871,7 @@
     "spacemit-x60"
    ],
    "match": "^SMX60_VIEU$",
-   "display": "SMX60_VIEU (vec int)",
+   "display": "VIEU (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -9881,7 +9906,7 @@
     "mips-p8700"
    ],
    "match": "^p8700AGQ$",
-   "display": "P 8700 AGQ (branch, load, store)",
+   "display": "AGQ (branch, load, store)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -9897,7 +9922,7 @@
     "mips-p8700"
    ],
    "match": "^p8700ALQ$",
-   "display": "P 8700 ALQ (ALU, shift)",
+   "display": "ALQ (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -9913,7 +9938,7 @@
     "mips-p8700"
    ],
    "match": "^p8700FPQ$",
-   "display": "P 8700 FPQ (FP add, FP div, cvt)",
+   "display": "FPQ (FP add, FP div, cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -9929,7 +9954,7 @@
     "mips-p8700"
    ],
    "match": "^p8700FpuApu$",
-   "display": "P 8700 Fpu Apu (FP add, FP mul, FMA +2)",
+   "display": "Fpu Apu (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / FP div / cvt",
    "cluster": "vec",
    "port": null,
@@ -9946,7 +9971,7 @@
     "mips-p8700"
    ],
    "match": "^p8700FpuLong$",
-   "display": "P 8700 Fpu Long (FP mul, FMA)",
+   "display": "Fpu Long (FP mul, FMA)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -9962,7 +9987,7 @@
     "mips-p8700"
    ],
    "match": "^p8700GpDiv$",
-   "display": "P 8700 Gp Div (div)",
+   "display": "Gp Div (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -9978,7 +10003,7 @@
     "mips-p8700"
    ],
    "match": "^p8700GpMul$",
-   "display": "P 8700 Gp Mul (mul)",
+   "display": "Gp Mul (mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -9994,7 +10019,7 @@
     "mips-p8700"
    ],
    "match": "^p8700IssueAL2$",
-   "display": "P 8700 Issue AL 2 (ALU, shift)",
+   "display": "Issue AL 2 (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10010,7 +10035,7 @@
     "mips-p8700"
    ],
    "match": "^p8700IssueCTI$",
-   "display": "P 8700 Issue CTI (branch)",
+   "display": "Issue CTI (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -10026,7 +10051,7 @@
     "mips-p8700"
    ],
    "match": "^p8700IssueFPUL$",
-   "display": "P 8700 Issue FPUL (FP add, FP div, cvt)",
+   "display": "Issue FPUL (FP add, FP div, cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10058,7 +10083,7 @@
     "mips-p8700"
    ],
    "match": "^p8700IssueLSU$",
-   "display": "P 8700 Issue LSU (load, store)",
+   "display": "Issue LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10199,7 +10224,7 @@
     "sifive-u54"
    ],
    "match": "^RocketUnitMem$",
-   "display": "M (load, store)",
+   "display": "Memory (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10216,7 +10241,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400Div$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10233,7 +10258,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400FEXQ0$",
-   "display": "EXQ 0 (FP add, FP mul, FMA +1)",
+   "display": "FEXQ 0 (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / FP div",
    "cluster": "vec",
    "port": null,
@@ -10251,7 +10276,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400FloatDiv$",
-   "display": "V (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10268,7 +10293,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400IEXQ0$",
-   "display": "EXQ 0 (ALU, shift, branch)",
+   "display": "IEXQ 0 (ALU, shift, branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -10285,7 +10310,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400IEXQ1$",
-   "display": "EXQ 1 (ALU, shift)",
+   "display": "IEXQ 1 (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10302,7 +10327,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400IEXQ2$",
-   "display": "EXQ 2 (ALU, shift, mul +2)",
+   "display": "IEXQ 2 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / div / cvt",
    "cluster": "vec",
    "port": null,
@@ -10320,7 +10345,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400Load$",
-   "display": "D (load)",
+   "display": "Load",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10337,7 +10362,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400Store$",
-   "display": "E (store)",
+   "display": "Store",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10371,7 +10396,7 @@
     "sifive-p470"
    ],
    "match": "^SiFiveP400VEXQ0$",
-   "display": "EXQ 0 (vec int)",
+   "display": "VEXQ 0 (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10438,7 +10463,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500Div$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10454,7 +10479,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500FEXQ0$",
-   "display": "EXQ 0 (FP add, FP mul, FMA)",
+   "display": "FEXQ 0 (FP add, FP mul, FMA)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10470,7 +10495,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500FEXQ1$",
-   "display": "EXQ 1 (FP add, FP mul, FMA +1)",
+   "display": "FEXQ 1 (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / FP div",
    "cluster": "vec",
    "port": null,
@@ -10487,7 +10512,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500FloatDiv$",
-   "display": "V (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10503,7 +10528,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500IEXQ0$",
-   "display": "EXQ 0 (ALU, shift, branch)",
+   "display": "IEXQ 0 (ALU, shift, branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -10519,7 +10544,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500IEXQ1$",
-   "display": "EXQ 1 (ALU, shift)",
+   "display": "IEXQ 1 (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10535,7 +10560,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500IEXQ2$",
-   "display": "EXQ 2 (ALU, shift, mul +2)",
+   "display": "IEXQ 2 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / div / cvt",
    "cluster": "vec",
    "port": null,
@@ -10552,7 +10577,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500Load$",
-   "display": "D (load)",
+   "display": "Load",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10568,7 +10593,7 @@
     "sifive-p550"
    ],
    "match": "^SiFiveP500Store$",
-   "display": "E (store)",
+   "display": "Store",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10584,7 +10609,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800Div$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10600,7 +10625,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800FEXQ0$",
-   "display": "EXQ 0 (FP add, FP mul, FMA)",
+   "display": "FEXQ 0 (FP add, FP mul, FMA)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10616,7 +10641,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800FEXQ1$",
-   "display": "EXQ 1 (FP add, FP mul, FMA +1)",
+   "display": "FEXQ 1 (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / FP div",
    "cluster": "vec",
    "port": null,
@@ -10633,7 +10658,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800FloatDiv$",
-   "display": "V (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10649,7 +10674,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800IEXQ0$",
-   "display": "EXQ 0 (ALU, shift)",
+   "display": "IEXQ 0 (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10665,7 +10690,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800IEXQ1$",
-   "display": "EXQ 1 (ALU, shift, mul)",
+   "display": "IEXQ 1 (ALU, shift, mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10681,7 +10706,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800IEXQ2$",
-   "display": "EXQ 2 (ALU, shift, div)",
+   "display": "IEXQ 2 (ALU, shift, div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10697,7 +10722,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800IEXQ3$",
-   "display": "EXQ 3 (ALU, shift, mul +1)",
+   "display": "IEXQ 3 (ALU, shift, mul +1)",
    "full": "ALU / shift / mul / cvt",
    "cluster": "vec",
    "port": null,
@@ -10714,7 +10739,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800IEXQ4$",
-   "display": "EXQ 4 (branch)",
+   "display": "IEXQ 4 (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -10730,7 +10755,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800IEXQ5$",
-   "display": "EXQ 5 (branch)",
+   "display": "IEXQ 5 (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -10746,7 +10771,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800LD$",
-   "display": "D (load)",
+   "display": "LD (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10762,7 +10787,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800LDST$",
-   "display": "DST (load, store)",
+   "display": "LDST (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -10794,7 +10819,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800VEXQ0$",
-   "display": "EXQ 0 (vec int)",
+   "display": "VEXQ 0 (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10810,7 +10835,7 @@
     "sifive-p870-d"
    ],
    "match": "^SiFiveP800VEXQ1$",
-   "display": "EXQ 1 (vec int)",
+   "display": "VEXQ 1 (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10874,7 +10899,7 @@
     "sifive-x180"
    ],
    "match": "^VLEN128X100SiFive7FDiv$",
-   "display": "VLEN128 X100 Si Five 7F Div (FP div)",
+   "display": "F Div (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10890,7 +10915,7 @@
     "sifive-x180"
    ],
    "match": "^VLEN128X100SiFive7IDiv$",
-   "display": "VLEN128 X100 Si Five 7I Div (div)",
+   "display": "I Div (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -10906,7 +10931,7 @@
     "sifive-x180"
    ],
    "match": "^VLEN128X100SiFive7PipeA$",
-   "display": "VLEN128 X100 Si Five 7Pipe A (ALU, shift, load +1)",
+   "display": "Pipe A (ALU, shift, load +1)",
    "full": "ALU / shift / load / store",
    "cluster": "mem",
    "port": null,
@@ -10923,7 +10948,7 @@
     "sifive-x180"
    ],
    "match": "^VLEN128X100SiFive7PipeB$",
-   "display": "VLEN128 X100 Si Five 7Pipe B (ALU, shift, mul +7)",
+   "display": "Pipe B (ALU, shift, mul +7)",
    "full": "ALU / shift / mul / div / branch / FP add / FP mul / FMA / FP div / cvt",
    "cluster": "branch",
    "port": null,
@@ -10940,7 +10965,7 @@
     "sifive-x180"
    ],
    "match": "^VLEN128X100SiFive7VA1$",
-   "display": "VLEN128 X100 Si Five 7VA 1 (vec int)",
+   "display": "VA 1 (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -10956,7 +10981,7 @@
     "sifive-x180"
    ],
    "match": "^VLEN128X100SiFive7VCQ$",
-   "display": "VLEN128 X100 Si Five 7VCQ (vec int)",
+   "display": "VCQ (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11004,7 +11029,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7FDiv$",
-   "display": "VLEN1024 X300 Si Five 7F Div (FP div)",
+   "display": "F Div (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11020,7 +11045,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7IDiv$",
-   "display": "VLEN1024 X300 Si Five 7I Div (div)",
+   "display": "I Div (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11036,7 +11061,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7PipeA$",
-   "display": "VLEN1024 X300 Si Five 7Pipe A (ALU, shift, load +1)",
+   "display": "Pipe A (ALU, shift, load +1)",
    "full": "ALU / shift / load / store",
    "cluster": "mem",
    "port": null,
@@ -11053,7 +11078,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7PipeB$",
-   "display": "VLEN1024 X300 Si Five 7Pipe B (ALU, shift, mul +7)",
+   "display": "Pipe B (ALU, shift, mul +7)",
    "full": "ALU / shift / mul / div / branch / FP add / FP mul / FMA / FP div / cvt",
    "cluster": "branch",
    "port": null,
@@ -11070,7 +11095,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7VA1$",
-   "display": "VLEN1024 X300 Si Five 7VA 1 (vec int)",
+   "display": "VA 1 (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11086,7 +11111,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7VA2$",
-   "display": "VLEN1024 X300 Si Five 7VA 2 (vec int)",
+   "display": "VA 2 (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11102,7 +11127,7 @@
     "sifive-x390"
    ],
    "match": "^VLEN1024X300SiFive7VCQ$",
-   "display": "VLEN1024 X300 Si Five 7VCQ (vec int)",
+   "display": "VCQ (vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11150,7 +11175,7 @@
     "spacemit-x100"
    ],
    "match": "^SMTX100_BQ$",
-   "display": "SMTX100_BQ (branch)",
+   "display": "BQ (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -11166,7 +11191,7 @@
     "spacemit-x100"
    ],
    "match": "^SMTX100_FQ0$",
-   "display": "SMTX100_FQ 0 (FP div)",
+   "display": "FQ 0 (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11182,7 +11207,7 @@
     "spacemit-x100"
    ],
    "match": "^SMTX100_FQ1$",
-   "display": "SMTX100_FQ 1 (FP add, FP mul, FMA +1)",
+   "display": "FQ 1 (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / cvt",
    "cluster": "vec",
    "port": null,
@@ -11199,7 +11224,7 @@
     "spacemit-x100"
    ],
    "match": "^SMTX100_IQ0$",
-   "display": "SMTX100_IQ 0 (div)",
+   "display": "IQ 0 (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11215,7 +11240,7 @@
     "spacemit-x100"
    ],
    "match": "^SMTX100_IQ1$",
-   "display": "SMTX100_IQ 1 (ALU, shift, mul)",
+   "display": "IQ 1 (ALU, shift, mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11231,7 +11256,7 @@
     "spacemit-x100"
    ],
    "match": "^SMTX100_LSQ$",
-   "display": "SMTX100_LSQ (load, store)",
+   "display": "LSQ (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11247,7 +11272,7 @@
     "syntacore-scr3-rv64"
    ],
    "match": "^SCR3RV64_ALU$",
-   "display": "SCR3 RV64_ALU (ALU, shift)",
+   "display": "ALU (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11263,7 +11288,7 @@
     "syntacore-scr3-rv64"
    ],
    "match": "^SCR3RV64_CFU$",
-   "display": "SCR3 RV64_CFU (branch)",
+   "display": "CFU (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -11279,7 +11304,7 @@
     "syntacore-scr3-rv64"
    ],
    "match": "^SCR3RV64_DIV$",
-   "display": "SCR3 RV64_DIV (div)",
+   "display": "DIV",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11295,7 +11320,7 @@
     "syntacore-scr3-rv64"
    ],
    "match": "^SCR3RV64_LSU$",
-   "display": "SCR3 RV64_LSU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11311,7 +11336,7 @@
     "syntacore-scr3-rv64"
    ],
    "match": "^SCR3RV64_MUL$",
-   "display": "SCR3 RV64_MUL (mul)",
+   "display": "MUL",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11327,7 +11352,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_ALU$",
-   "display": "SCR4 RV64_ALU (ALU, shift)",
+   "display": "ALU (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11343,7 +11368,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_CFU$",
-   "display": "SCR4 RV64_CFU (branch)",
+   "display": "CFU (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -11359,7 +11384,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_DIV$",
-   "display": "SCR4 RV64_DIV (div)",
+   "display": "DIV",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11375,7 +11400,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_FDU$",
-   "display": "SCR4 RV64_FDU (FP div)",
+   "display": "FDU (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11391,7 +11416,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_FPU$",
-   "display": "SCR4 RV64_FPU (FP add, FP mul, FMA +1)",
+   "display": "FPU (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / cvt",
    "cluster": "vec",
    "port": null,
@@ -11408,7 +11433,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_LSU$",
-   "display": "SCR4 RV64_LSU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11424,7 +11449,7 @@
     "syntacore-scr4-rv64"
    ],
    "match": "^SCR4RV64_MUL$",
-   "display": "SCR4 RV64_MUL (mul)",
+   "display": "MUL",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11440,7 +11465,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_ALU$",
-   "display": "SCR5 RV64_ALU (ALU, shift)",
+   "display": "ALU (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11456,7 +11481,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_CFU$",
-   "display": "SCR5 RV64_CFU (branch)",
+   "display": "CFU (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -11472,7 +11497,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_DIV$",
-   "display": "SCR5 RV64_DIV (div)",
+   "display": "DIV",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11488,7 +11513,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_FDU$",
-   "display": "SCR5 RV64_FDU (FP div)",
+   "display": "FDU (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11504,7 +11529,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_FPU$",
-   "display": "SCR5 RV64_FPU (FP add, FP mul, FMA +1)",
+   "display": "FPU (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / cvt",
    "cluster": "vec",
    "port": null,
@@ -11521,7 +11546,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_LSU$",
-   "display": "SCR5 RV64_LSU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11537,7 +11562,7 @@
     "syntacore-scr5-rv64"
    ],
    "match": "^SCR5RV64_MUL$",
-   "display": "SCR5 RV64_MUL (mul)",
+   "display": "MUL",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11553,7 +11578,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_ALU_DIV_IS$",
-   "display": "SCR7_ALU_DIV_IS (ALU, shift, div +1)",
+   "display": "ALU_DIV_IS (ALU, shift, div +1)",
    "full": "ALU / shift / div / branch",
    "cluster": "branch",
    "port": null,
@@ -11570,7 +11595,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_ALU_MUL_IS$",
-   "display": "SCR7_ALU_MUL_IS (ALU, shift, mul +1)",
+   "display": "ALU_MUL_IS (ALU, shift, mul +1)",
    "full": "ALU / shift / mul / branch",
    "cluster": "branch",
    "port": null,
@@ -11587,7 +11612,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_DIV$",
-   "display": "SCR7_DIV (div)",
+   "display": "DIV",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11603,7 +11628,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_FALU$",
-   "display": "SCR7_FALU (FP add, cvt)",
+   "display": "FALU (FP add, cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11619,7 +11644,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_FDIVSQRT$",
-   "display": "SCR7_FDIVSQRT (FP div)",
+   "display": "FDIVSQRT (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11635,7 +11660,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_FMA$",
-   "display": "SCR7_FMA (FP mul, FMA)",
+   "display": "FMA (FP mul, FMA)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11651,7 +11676,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_FPU_IS$",
-   "display": "SCR7_FPU_IS (FP add, FP mul, FMA +2)",
+   "display": "FPU_IS (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / FP div / cvt",
    "cluster": "vec",
    "port": null,
@@ -11668,7 +11693,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_LSU$",
-   "display": "SCR7_LSU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11684,7 +11709,7 @@
     "syntacore-scr7"
    ],
    "match": "^SCR7_MUL$",
-   "display": "SCR7_MUL (mul)",
+   "display": "MUL",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11846,7 +11871,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2ALU$",
-   "display": "XS2 ALU (ALU, shift)",
+   "display": "ALU (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11862,7 +11887,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2FMAC$",
-   "display": "XS2 FMAC (FP add, FP mul, FMA +1)",
+   "display": "FMAC (FP add, FP mul, FMA +1)",
    "full": "FP add / FP mul / FMA / cvt",
    "cluster": "vec",
    "port": null,
@@ -11879,7 +11904,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2FMISC$",
-   "display": "XS2 FMISC (FP div)",
+   "display": "FMISC (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -11895,7 +11920,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2LD$",
-   "display": "XS2 LD (load)",
+   "display": "LD (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11911,7 +11936,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2MDU$",
-   "display": "XS2 MDU (mul, div)",
+   "display": "MDU (mul, div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -11927,7 +11952,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2MISC$",
-   "display": "XS2 MISC (branch)",
+   "display": "MISC (branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -11943,7 +11968,7 @@
     "xiangshan-nanhu"
    ],
    "match": "^XS2ST$",
-   "display": "XS2 ST (store)",
+   "display": "ST (store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -11960,7 +11985,7 @@
     "xt-c920v2"
    ],
    "match": "^GenericOOOBranch$",
-   "display": "H (branch)",
+   "display": "Branch",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -11977,7 +12002,7 @@
     "xt-c920v2"
    ],
    "match": "^GenericOOOFMulDiv$",
-   "display": "V (FP add, FP mul, FMA +2)",
+   "display": "FP multiplier and divider (FP add, FP mul, FMA +2)",
    "full": "FP add / FP mul / FMA / FP div / cvt",
    "cluster": "vec",
    "port": null,
@@ -11995,7 +12020,7 @@
     "xt-c920v2"
    ],
    "match": "^GenericOOOFloat$",
-   "display": "T (FP add, cvt)",
+   "display": "Float (FP add, cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -12012,7 +12037,7 @@
     "xt-c920v2"
    ],
    "match": "^GenericOOOInt$",
-   "display": "T (ALU, shift)",
+   "display": "Int (ALU, shift)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12029,7 +12054,7 @@
     "xt-c920v2"
    ],
    "match": "^GenericOOOLSU$",
-   "display": "OOOLSU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -12046,7 +12071,7 @@
     "xt-c920v2"
    ],
    "match": "^GenericOOOMulDiv$",
-   "display": "V (ALU, shift, mul +1)",
+   "display": "Multiplier and divider (ALU, shift, mul +1)",
    "full": "ALU / shift / mul / div",
    "cluster": "int",
    "port": null,
@@ -12106,7 +12131,7 @@
     "tremont"
    ],
    "match": "^SLMDivider$",
-   "display": "R (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12129,7 +12154,7 @@
     "tremont"
    ],
    "match": "^SLMFPDivider$",
-   "display": "R (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -12152,7 +12177,7 @@
     "tremont"
    ],
    "match": "^SLMFPMultiplier$",
-   "display": "R (FP mul)",
+   "display": "FP multiplier (FP mul)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -12175,7 +12200,7 @@
     "tremont"
    ],
    "match": "^SLM_FPC_RSV0$",
-   "display": "SLM_FPC_RSV 0 (FP mul, FP div, shuffle +2)",
+   "display": "FPC_RSV 0 (FP mul, FP div, shuffle +2)",
    "full": "FP mul / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -12199,7 +12224,7 @@
     "tremont"
    ],
    "match": "^SLM_FPC_RSV1$",
-   "display": "SLM_FPC_RSV 1 (FP add, vec int)",
+   "display": "FPC_RSV 1 (FP add, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -12222,7 +12247,7 @@
     "tremont"
    ],
    "match": "^SLM_IEC_RSV0$",
-   "display": "SLM_IEC_RSV 0 (ALU, shift, div +1)",
+   "display": "IEC_RSV 0 (ALU, shift, div +1)",
    "full": "ALU / shift / div / store",
    "cluster": "mem",
    "port": null,
@@ -12246,7 +12271,7 @@
     "tremont"
    ],
    "match": "^SLM_IEC_RSV1$",
-   "display": "SLM_IEC_RSV 1 (ALU, mul, div +3)",
+   "display": "IEC_RSV 1 (ALU, mul, div +3)",
    "full": "ALU / mul / div / branch / store / AGU",
    "cluster": "branch",
    "port": null,
@@ -12270,7 +12295,7 @@
     "tremont"
    ],
    "match": "^SLM_MEC_RSV$",
-   "display": "SLM_MEC_RSV (load, store)",
+   "display": "MEC_RSV (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -12306,7 +12331,7 @@
     "bdver3"
    ],
    "match": "^PdBranch$",
-   "display": "H (branch)",
+   "display": "Branch",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -12342,7 +12367,7 @@
     "bdver3"
    ],
    "match": "^PdDiv$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12579,7 +12604,7 @@
     "bdver3"
    ],
    "match": "^PdLoad$",
-   "display": "D (load)",
+   "display": "Load",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -12597,7 +12622,7 @@
     "bdver3"
    ],
    "match": "^PdMul$",
-   "display": "L (mul)",
+   "display": "Multiplier (mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12615,7 +12640,7 @@
     "bdver3"
    ],
    "match": "^PdStore$",
-   "display": "E (store)",
+   "display": "Store",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -12738,7 +12763,7 @@
     "znver1"
    ],
    "match": "^ZnDivider$",
-   "display": "R (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12825,7 +12850,7 @@
     "znver1"
    ],
    "match": "^ZnMultiplier$",
-   "display": "R (mul)",
+   "display": "Multiplier (mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12843,7 +12868,7 @@
     "core_5th_gen_avx_tsx"
    ],
    "match": "^BWDivider$",
-   "display": "R (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -12861,7 +12886,7 @@
     "core_5th_gen_avx_tsx"
    ],
    "match": "^BWFPDivider$",
-   "display": "R (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13024,7 +13049,7 @@
     "btver2"
    ],
    "match": "^JALU0$",
-   "display": "JALU 0 (ALU, shift, branch)",
+   "display": "ALU 0 (ALU, shift, branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -13040,7 +13065,7 @@
     "btver2"
    ],
    "match": "^JALU1$",
-   "display": "JALU 1 (ALU, shift, mul +3)",
+   "display": "ALU 1 (ALU, shift, mul +3)",
    "full": "ALU / shift / mul / div / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13057,7 +13082,7 @@
     "btver2"
    ],
    "match": "^JDiv$",
-   "display": "V (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -13073,7 +13098,7 @@
     "btver2"
    ],
    "match": "^JFPA$",
-   "display": "JFPA (FP add)",
+   "display": "FPA (FP add)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13089,7 +13114,7 @@
     "btver2"
    ],
    "match": "^JFPM$",
-   "display": "JFPM (FP mul, FP div)",
+   "display": "FPM (FP mul, FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13105,7 +13130,7 @@
     "btver2"
    ],
    "match": "^JFPU0$",
-   "display": "JFPU 0 (FP add, shuffle, vec int)",
+   "display": "FPU 0 (FP add, shuffle, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13121,7 +13146,7 @@
     "btver2"
    ],
    "match": "^JFPU1$",
-   "display": "JFPU 1 (FP mul, FP div, shuffle +2)",
+   "display": "FPU 1 (FP mul, FP div, shuffle +2)",
    "full": "FP mul / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -13138,7 +13163,7 @@
     "btver2"
    ],
    "match": "^JLAGU$",
-   "display": "JLAGU (load)",
+   "display": "LAGU (load)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13154,7 +13179,7 @@
     "btver2"
    ],
    "match": "^JMul$",
-   "display": "L (mul)",
+   "display": "Multiplier (mul)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -13170,7 +13195,7 @@
     "btver2"
    ],
    "match": "^JSAGU$",
-   "display": "JSAGU (store, AGU)",
+   "display": "SAGU (store, AGU)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13186,7 +13211,7 @@
     "btver2"
    ],
    "match": "^JSTC$",
-   "display": "JSTC (cvt)",
+   "display": "STC (cvt)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13202,7 +13227,7 @@
     "btver2"
    ],
    "match": "^JVALU0$",
-   "display": "JVALU 0 (shuffle, vec int)",
+   "display": "VALU 0 (shuffle, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13218,7 +13243,7 @@
     "btver2"
    ],
    "match": "^JVALU1$",
-   "display": "JVALU 1 (shuffle, vec int)",
+   "display": "VALU 1 (shuffle, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13251,7 +13276,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4AGU0$",
-   "display": "GU 0 (load, store)",
+   "display": "AGU 0 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13268,7 +13293,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4AGU1$",
-   "display": "GU 1 (load, store)",
+   "display": "AGU 1 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13285,7 +13310,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4AGU2$",
-   "display": "GU 2 (load, store)",
+   "display": "AGU 2 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13302,7 +13327,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4ALU0$",
-   "display": "LU 0 (ALU, shift, branch)",
+   "display": "ALU 0 (ALU, shift, branch)",
    "cluster": "branch",
    "port": null,
    "source": {
@@ -13319,7 +13344,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4ALU1$",
-   "display": "LU 1 (ALU, shift, mul +1)",
+   "display": "ALU 1 (ALU, shift, mul +1)",
    "full": "ALU / shift / mul / branch",
    "cluster": "branch",
    "port": null,
@@ -13337,7 +13362,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4ALU2$",
-   "display": "LU 2 (ALU, shift, div +2)",
+   "display": "ALU 2 (ALU, shift, div +2)",
    "full": "ALU / shift / div / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13355,7 +13380,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4ALU3$",
-   "display": "LU 3 (ALU, shift, branch +1)",
+   "display": "ALU 3 (ALU, shift, branch +1)",
    "full": "ALU / shift / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13373,7 +13398,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4FPU0$",
-   "display": "PU 0 (FP mul, FMA, shuffle +1)",
+   "display": "FPU 0 (FP mul, FMA, shuffle +1)",
    "full": "FP mul / FMA / shuffle / vec int",
    "cluster": "vec",
    "port": null,
@@ -13391,7 +13416,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4FPU1$",
-   "display": "PU 1 (FP add, FP div, shuffle +2)",
+   "display": "FPU 1 (FP add, FP div, shuffle +2)",
    "full": "FP add / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -13409,7 +13434,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4FPU2$",
-   "display": "PU 2 (FP mul, FMA, vec int)",
+   "display": "FPU 2 (FP mul, FMA, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13426,7 +13451,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4FPU3$",
-   "display": "PU 3 (FP add, vec int)",
+   "display": "FPU 3 (FP add, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13443,7 +13468,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4LSU$",
-   "display": "SU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13460,7 +13485,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4Load$",
-   "display": "D (load)",
+   "display": "Load",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13477,7 +13502,7 @@
     "c86-4g-m6"
    ],
    "match": "^C4GM4Store$",
-   "display": "E (store)",
+   "display": "Store",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13493,7 +13518,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7AGU0$",
-   "display": "GU 0 (load, store)",
+   "display": "AGU 0 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13509,7 +13534,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7AGU1$",
-   "display": "GU 1 (load, store)",
+   "display": "AGU 1 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13525,7 +13550,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7AGU2$",
-   "display": "GU 2 (load, store)",
+   "display": "AGU 2 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13541,7 +13566,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7ALU0$",
-   "display": "LU 0 (ALU, shift, branch +1)",
+   "display": "ALU 0 (ALU, shift, branch +1)",
    "full": "ALU / shift / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13558,7 +13583,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7ALU1$",
-   "display": "LU 1 (ALU, shift, mul +2)",
+   "display": "ALU 1 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13575,7 +13600,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7ALU2$",
-   "display": "LU 2 (ALU, shift, branch +1)",
+   "display": "ALU 2 (ALU, shift, branch +1)",
    "full": "ALU / shift / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13592,7 +13617,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7ALU3$",
-   "display": "LU 3 (ALU, shift, div +2)",
+   "display": "ALU 3 (ALU, shift, div +2)",
    "full": "ALU / shift / div / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13625,7 +13650,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7FPU0$",
-   "display": "PU 0 (FP mul, FMA, vec int)",
+   "display": "FPU 0 (FP mul, FMA, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13641,7 +13666,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7FPU1$",
-   "display": "PU 1 (FP add, FP div, shuffle +2)",
+   "display": "FPU 1 (FP add, FP div, shuffle +2)",
    "full": "FP add / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -13658,7 +13683,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7FPU2$",
-   "display": "PU 2 (FP mul, FMA, vec int)",
+   "display": "FPU 2 (FP mul, FMA, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13674,7 +13699,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7FPU3$",
-   "display": "PU 3 (FP add, FP div, shuffle +2)",
+   "display": "FPU 3 (FP add, FP div, shuffle +2)",
    "full": "FP add / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -13691,7 +13716,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7LSU$",
-   "display": "SU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13707,7 +13732,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7Load$",
-   "display": "D (load)",
+   "display": "Load",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13723,7 +13748,7 @@
     "c86-4g-m7"
    ],
    "match": "^C4GM7Store$",
-   "display": "E (store)",
+   "display": "Store",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13739,7 +13764,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8AGU0$",
-   "display": "GU 0 (load, store)",
+   "display": "AGU 0 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13755,7 +13780,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8AGU1$",
-   "display": "GU 1 (load, store)",
+   "display": "AGU 1 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13771,7 +13796,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8AGU2$",
-   "display": "GU 2 (load, store)",
+   "display": "AGU 2 (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13787,7 +13812,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8ALU0$",
-   "display": "LU 0 (ALU, shift, branch +1)",
+   "display": "ALU 0 (ALU, shift, branch +1)",
    "full": "ALU / shift / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13804,7 +13829,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8ALU1$",
-   "display": "LU 1 (ALU, shift, mul +2)",
+   "display": "ALU 1 (ALU, shift, mul +2)",
    "full": "ALU / shift / mul / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13821,7 +13846,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8ALU2$",
-   "display": "LU 2 (ALU, shift, branch +1)",
+   "display": "ALU 2 (ALU, shift, branch +1)",
    "full": "ALU / shift / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13838,7 +13863,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8ALU3$",
-   "display": "LU 3 (ALU, shift, div +2)",
+   "display": "ALU 3 (ALU, shift, div +2)",
    "full": "ALU / shift / div / branch / AGU",
    "cluster": "branch",
    "port": null,
@@ -13887,7 +13912,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8FPU0$",
-   "display": "PU 0 (FP mul, FMA, vec int)",
+   "display": "FPU 0 (FP mul, FMA, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13903,7 +13928,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8FPU1$",
-   "display": "PU 1 (FP add, FP div, shuffle +2)",
+   "display": "FPU 1 (FP add, FP div, shuffle +2)",
    "full": "FP add / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -13920,7 +13945,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8FPU2$",
-   "display": "PU 2 (FP mul, FMA, vec int)",
+   "display": "FPU 2 (FP mul, FMA, vec int)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -13936,7 +13961,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8FPU3$",
-   "display": "PU 3 (FP add, FP div, shuffle +2)",
+   "display": "FPU 3 (FP add, FP div, shuffle +2)",
    "full": "FP add / FP div / shuffle / vec int / cvt",
    "cluster": "vec",
    "port": null,
@@ -13969,7 +13994,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8LSU$",
-   "display": "SU (load, store)",
+   "display": "LSU (load, store)",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -13985,7 +14010,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8Load$",
-   "display": "D (load)",
+   "display": "Load",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -14001,7 +14026,7 @@
     "c86-4g-m8"
    ],
    "match": "^C4GM8Store$",
-   "display": "E (store)",
+   "display": "Store",
    "cluster": "mem",
    "port": null,
    "source": {
@@ -14215,7 +14240,7 @@
     "yonah"
    ],
    "match": "^SBDivider$",
-   "display": "R (div)",
+   "display": "Divider (div)",
    "cluster": "int",
    "port": null,
    "source": {
@@ -14249,7 +14274,7 @@
     "yonah"
    ],
    "match": "^SBFPDivider$",
-   "display": "R (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -14468,7 +14493,7 @@
     "x86-64-v3"
    ],
    "match": "^HWFPDivider$",
-   "display": "R (FP div)",
+   "display": "FP divider (FP div)",
    "cluster": "vec",
    "port": null,
    "source": {
@@ -14915,7 +14940,7 @@
     "lunarlake"
    ],
    "match": "^LNLPVPort00$",
-   "display": "Port 00 (FP mul, FMA, FP div +2)",
+   "display": "V Port 00 (FP mul, FMA, FP div +2)",
    "full": "FP mul / FMA / FP div / vec int / cvt",
    "cluster": "vec",
    "port": 0,
@@ -14932,7 +14957,7 @@
     "lunarlake"
    ],
    "match": "^LNLPVPort01$",
-   "display": "Port 01 (FP mul, FMA, FP div +2)",
+   "display": "V Port 01 (FP mul, FMA, FP div +2)",
    "full": "FP mul / FMA / FP div / vec int / cvt",
    "cluster": "vec",
    "port": 1,
@@ -14949,7 +14974,7 @@
     "lunarlake"
    ],
    "match": "^LNLPVPort02$",
-   "display": "Port 02 (FP add, shuffle, vec int)",
+   "display": "V Port 02 (FP add, shuffle, vec int)",
    "cluster": "vec",
    "port": 2,
    "source": {
@@ -14965,7 +14990,7 @@
     "lunarlake"
    ],
    "match": "^LNLPVPort03$",
-   "display": "Port 03 (FP add, shuffle, vec int)",
+   "display": "V Port 03 (FP add, shuffle, vec int)",
    "cluster": "vec",
    "port": 3,
    "source": {
