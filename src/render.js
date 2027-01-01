@@ -4,7 +4,7 @@ import { lookup } from './unit-names.js';
 import { EXAMPLES, exampleFor } from './examples.js';
 import { loadRuntime, resolveKeys, loadRecords, buildAnnotations, coreKeyFor, archOf } from './simdref.js';
 import { analyze, limitRows } from './analysis.js';
-import { archOfCode, codeChoices, markLoop } from './code.js';
+import { archsOfCode, codeChoices, markLoop } from './code.js';
 import { FLOW, KIND, SIZES, CH, markW, kindOf, bandName, planFlow, fitFlow } from './flow-plan.js';
 import { initLayout } from './layout.js';
 import { el, WRONG, modelCheck, renderHeadline, latencyLine, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
@@ -101,11 +101,11 @@ function refreshAsmCaption() {
 const USUAL = { x86_64: ['x86', 'znver4'], aarch64: ['AArch64', 'neoverse-v2'], riscv64: ['RISC-V', 'sifive-p670'] };
 function matchCpu() {
   switched = '';
-  const arch = archOfCode(asm.value);
-  if (!arch || cpu.selectedOptions[0]?.dataset.triple.startsWith(arch)) return;
-  const [name, usual] = USUAL[arch];
+  const archs = archsOfCode(asm.value);
+  if (!archs.length || archs.some((arch) => cpu.selectedOptions[0]?.dataset.triple.startsWith(arch))) return;
+  const [, usual] = USUAL[archs[0]];
   cpu.value = usual;
-  switched = `The code is ${name}, so the CPU is now ${usual}.`;
+  switched = `The code is ${archs.map((arch) => USUAL[arch][0]).join(' or ')}, so the CPU is now ${usual}.`;
 }
 
 // In one column the answer is below the editor, and it can be out of the window.
@@ -182,6 +182,7 @@ async function loadText(text) {
     const model = modelOf(json);
     model.analysis = analyze(json);
     if (gen !== loadGen) return;
+    switched = '';
     show(model, json);
   } catch (e) {
     if (gen !== loadGen) return;

@@ -602,6 +602,18 @@ const tasks = {
     await ran(page);
     await expect(page.locator('#cpu')).toHaveValue('cortex-a76');
     await expect(page.locator('#asm-caption')).toBeHidden();
+    // x5 is a register of AArch64 and of RISC-V: an address tells which, and without one the CPU of the user stays
+    await run(page, 'loop:\n  lw x6, 0(x5)\n  addi x5, x5, 4\n  bne x5, x7, loop');
+    await expect(page.getByText('The code is RISC-V, so the CPU is now sifive-p670.')).toBeVisible();
+    await run(page, 'loop:\n  addi x5, x5, 4\n  bne x5, x7, loop', 'sifive-p670');
+    await expect(page.locator('#cpu')).toHaveValue('sifive-p670');
+    await expect(page.locator('#asm-caption')).toBeHidden();
+    // the note belongs to one run, a file has none
+    await run(page, oneAccumulator, 'sifive-p670');
+    await expect(page.getByText('The code is x86, so the CPU is now znver4.')).toBeVisible();
+    await page.locator('#file').setInputFiles('test/fixtures/skylake.issue.json');
+    await expect(page.locator('.flow-unit').first()).toContainText('SKL');
+    await expect(page.getByText('The code is x86,')).toBeHidden();
   },
 
   async 'the timeline: the wait column covers no bar, and the line of the cycle is not the red of the limit'(page) {
