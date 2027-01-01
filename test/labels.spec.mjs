@@ -61,6 +61,18 @@ test('the gutter shows one number per line and scrolls with the text', async ({ 
   );
   expect(Math.abs(marker.gb - marker.want), 'gutter alignment after scroll').toBeLessThan(3);
 
+  // at the end of a pane too, where the editor has its horizontal scroll bar (the border: a test browser hides the bars)
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.locator('html')).toHaveClass(/docked/);
+  const ends = await page.evaluate(() => {
+    const t = document.getElementById('asm');
+    t.style.borderBottom = '17px solid';
+    t.scrollTop = 1e6;
+    t.dispatchEvent(new Event('scroll'));
+    return [document.getElementById('asm-gutter').scrollTop, t.scrollTop];
+  });
+  expect(ends[0]).toBe(ends[1]);
+
   // an edit back to one line leaves one number
   await page.locator('#asm').fill('nop');
   await expect(page.locator('#asm-gutter > div')).toHaveCount(1);

@@ -343,6 +343,7 @@ html:not(.docked) :is(#dock-bars, .pane-frame, #layout-toggle, #layout-menu) { d
   .controls, .asm-col > p { flex: none; }
   .asm-col { flex: 1; min-height: 9rem; }
   .asm-wrap { flex: 1; min-height: 0; }
+  #asm-gutter { padding-bottom: 3rem; } /* the editor scrolls further than its numbers, by the height of its scroll bar */
   .asm-col > label { display: none; }
   #asm { height: 100%; min-height: 0; resize: none; field-sizing: fixed; }
   /* the chart has the height that its pane leaves */
