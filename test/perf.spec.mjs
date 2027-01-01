@@ -121,7 +121,7 @@ const tasks = {
       ['This loop', '4.00', '', expect.stringContaining('after the warm-up')],
     ]);
     // the cause and the repair in words, and the tables only after a click
-    expect(head).toContain('vfmadd231ps (line 4) waits for its own result from the iteration before: 4 cycles, through ymm0. What can help: If this adds up a total (a sum, a product, a minimum), unroll the loop 4 times,'.replace('. What', '.  What'));
+    expect(head).toContain('vfmadd231ps (line 4) waits for its own result from the iteration before: 4 cycles, through ymm0. What can help: If this adds up a total (a sum, a product, a minimum), unroll the loop at least 4 times,'.replace('. What', '.  What'));
     // no scroll
     for (const sel of ['#headline', '.bounds']) expect(await onScreen(page, sel), `${sel} on the first screen`).toBe(true);
     expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -175,6 +175,22 @@ const tasks = {
     expect(both[0]).toMatch(/^FP4 and FP5 are busy all the time: .* waits for its own result from the iteration before: 4 cycles, through ymm\d\. Another dependency chain takes as long\.$/);
     expect(both[1]).toMatch(/^What can help: These limits must go together, one alone gives nothing\. Use fewer loads and stores/);
     expect(await text(page, '#headline .limit')).toBe('Limits: execution units and dependency chain.');
+  },
+
+  async 'the advice holds for most of the work on the units, and names a measured width'(page) {
+    const help = async (body) => {
+      await run(page, `loop:\n${body.map((line) => `  ${line}\n`).join('')}  decq %rsi\n  jne loop`, 'skylake');
+      return (await text(page, '#headline .help-text')).replace('What can help: ', '');
+    };
+    const many = (n, op) => Array.from({ length: n }, (_, i) => `${op} %ymm15, %ymm14, %ymm${i}`);
+    // one division or one shuffle between many other instructions is not the reason
+    expect(await help([...many(12, 'vmulps'), 'vdivps %ymm15, %ymm14, %ymm12'])).toMatch(/^Use fewer of these instructions/);
+    expect(await help([...many(10, 'vpaddd'), 'vpshufd $1, %ymm15, %ymm12'])).toMatch(/^Use fewer of these instructions/);
+    // an integer has no useful 1 / divisor, and a square root has no divisor
+    expect(await help(['movl %edi, %eax', 'divb %cl'])).toMatch(/^Divide less often\. For a constant divisor/);
+    expect(await help(['vsqrtps %ymm15, %ymm0'])).toMatch(/^Use fewer of these instructions/);
+    await run(page, shuffles.replace('loop:\n', `loop:\n${'  nop\n'.repeat(10)}`), 'skylake');
+    expect(await text(page, '#headline .limit')).toContain('still needs 4.00 cycles (dispatch at the measured width of 4)');
   },
 
   async 'T3 the unused capacity, and the work that is free'(page) {
@@ -291,7 +307,7 @@ const tasks = {
     expect(await cells(page, '.bounds')).toContainEqual(['Dispatch limit', '4.00', '', '24 micro-ops, 6 slots each cycle. The CPU has 4 (measured with nop), and 23 instructions take one or more each: at least 5.75 cycles. The free capacity can be too high.']);
     // also the next bound after another limit has these slots
     await run(page, shuffles, 'skylake');
-    expect(await text(page, '#headline .limit')).toBe('Limit: execution units. Without it the loop still needs 1.50 cycles (dispatch): at most 3.33 times faster.');
+    expect(await text(page, '#headline .limit')).toBe('Limit: execution units. Without it the loop still needs 1.50 cycles (dispatch at the measured width of 4): at most 3.33 times faster.');
     // both have 6
     await run(page, nops, 'alderlake');
     expect((await row(page, '.bounds', 'Dispatch')).at(-1)).toBe('1 micro-op, 6 slots each cycle.');
@@ -1355,7 +1371,8 @@ Object.assign(tasks, {
 const defects = {
   'T1 what limits the loop, by how much, and why': ['answer.js', 'a.cycles / next.cycles', 'next.cycles / a.cycles'],
   'T2 the chain: in the editor, in the table and in the timeline': ['render.js', 'e.distance * n + e.to', 'e.to'],
-  'the answer says in words why, and what can help': ['answer.js', "some('mov') &&", 'false &&'],
+  'the answer says in words why, and what can help': ['answer.js', "like('mov').length &&", 'false &&'],
+  'the advice holds for most of the work on the units, and names a measured width': ['answer.js', '2 * workOf(like(...parts)) >= workOf(bound.uses)', 'like(...parts).length > 0'],
   'T3 the unused capacity, and the work that is free': ['answer.js', 'count(Math.max(0, of - used))', 'count(used)'],
   'T4 1 or 4 accumulators: which is faster for each element, and why': ['answer.js', 'v.analysis.cycles / (known ? v.elements : 1)', 'v.analysis.cycles'],
   'T5 a branch or no branch: the rate of mispredicted branches that decides': ['answer.js', '(100 * lead) / penalty', '(100 * penalty) / lead'],

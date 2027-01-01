@@ -56,7 +56,7 @@ export function dispatchBound(uops, width) {
 // the uses that no unit outside the set can serve. By Hall's theorem this is
 // the smallest number of cycles that any assignment of the uses can reach.
 // `uses` are the uses of that set, and `sets` lists each candidate, for roomFor.
-const workOf = (uses) => uses.reduce((s, u) => s + u.cycles, 0);
+export const workOf = (uses) => uses.reduce((s, u) => s + u.cycles, 0);
 export function portBound(uses) {
   // the best set is a union of the unit sets that the uses name; sets that
   // share no unit cannot improve each other, so each connected group is alone

@@ -44,11 +44,12 @@ localStorage, and without one the page follows the system setting.
 ### The answer
 
 Below the two figures, one sentence says why the code takes this time, with the lines, and
-one says what can help. `Details` opens the limits, the free capacity, the latency path and
-the check of the model. A wrong value of the model that changes the answer shows without a click.
+one says what can help, when the limit is known and real. `Details` opens the limits, the
+free capacity, the latency path and the check of the model. A wrong value of the model that changes the answer shows without a click.
 
 - `Cycles per iteration` (or per run) is the throughput: the mean distance between retired
   iterations after the warm-up. The headline names the limit and what the code still needs without it.
+  If the CPU takes in fewer micro-ops than the model, this number uses the measured width and says so.
 - `Cycles from start to end` is the latency of one iteration (or run) alone, from its first issue to its last result.
   For a JSON file it is the first iteration, which shares the units with the next ones.
   The page names the longest path of dependencies inside one iteration, and the cycles that

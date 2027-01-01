@@ -1,7 +1,7 @@
 // The answer: cycles per iteration, what limits the loop, the evidence, the
 // free capacity, the instruction table, the comparison and the next command.
-// All cycles come from src/analysis.js, so all of them are values of the model.
-import { roomFor, limitRows, nextBound, dispatchBound, portBound, latencyBound } from './analysis.js';
+// The cycles come from src/analysis.js and are values of the model. A text that uses a measured value says so.
+import { roomFor, limitRows, nextBound, dispatchBound, portBound, latencyBound, workOf } from './analysis.js';
 import { mnemonicOf } from './model.js';
 import { kindOf } from './flow-plan.js';
 
@@ -115,28 +115,29 @@ function helpText(bound, a, model) {
   const unroll = 'unroll the loop, so that its counter and its jump run one time for more elements';
   if (bound.kind === 'dispatch') return `Use fewer instructions for the same work: use wider vectors${a.block ? '' : `, or ${unroll}`}.`;
   if (bound.kind === 'ports') {
-    const names = bound.uses.map((u) => mnemonicOf(model.instructions[u.instruction]));
-    const some = (...parts) => names.some((name) => parts.some((part) => name.includes(part)));
-    if (some('div', 'sqrt')) return 'Divide less often. If the divisor stays the same, calculate 1 / divisor one time before the loop, and multiply by it (rounding can change).';
+    const like = (...parts) => bound.uses.filter((u) => parts.some((part) => mnemonicOf(model.instructions[u.instruction]).includes(part)));
+    const most = (...parts) => 2 * workOf(like(...parts)) >= workOf(bound.uses);
+    if (most('div') && !most('fdiv', 'divs', 'divp')) return 'Divide less often. For a constant divisor, a compiler uses a multiplication in place of this instruction.';
+    if (most('div')) return 'Divide less often. If the divisor stays the same, calculate 1 / divisor one time before the loop, and multiply by it (rounding can change).';
     // the AMD vector units for loads and stores have no kind of their own: the moves from and to memory show them
     const memory = bound.units.every((u) => kindOf(model.units[u]) === 'mem')
-      || (some('mov') && bound.uses.every((u) => a.info[u.instruction].mayLoad || a.info[u.instruction].mayStore));
+      || (like('mov').length && bound.uses.every((u) => a.info[u.instruction].mayLoad || a.info[u.instruction].mayStore));
     if (memory) return 'Use fewer loads and stores: keep a value in a register when the code uses it again, or move more bytes with each one (wider vectors).';
-    if (some('perm', 'shuf', 'unpck')) return 'Use fewer shuffles: a blend runs on more units, and a load that also copies elements (vbroadcastss, vmovsldup, vmovshdup) does not need a shuffle unit.';
+    if (most('perm', 'shuf', 'unpck')) return 'Use fewer shuffles: a blend runs on more units, and a load that also copies elements (vbroadcastss, vmovsldup, vmovshdup) does not need a shuffle unit.';
     return 'Use fewer of these instructions, or others that can also run on a free unit.';
   }
-  if (bound.chain.some((e) => e.register === 'memory')) return 'Keep the value in a register from one iteration to the next, so that it does not go through memory.';
-  // with this many independent results the next bound takes as long as the chain; a taken jump needs a cycle
-  const copies = Math.ceil(bound.cycles / Math.max(1, ...a.bounds.filter((b) => b.kind === 'ports' || b.kind === 'dispatch').map((b) => b.cycles)) - 1e-9);
+  if (bound.chain.some((e) => e.register === 'memory')) return `Keep the value in a register from one ${per(a)} to the next, so that it does not go through memory.`;
+  // with fewer independent results the chain stays the limit; the copies share one counter and one jump, so more can help
+  const copies = Math.ceil(bound.cycles / Math.max(...a.bounds.filter((b) => b.kind === 'ports' || b.kind === 'dispatch').map((b) => b.cycles)) - 1e-9);
   if (copies < 2) return `${unroll[0].toUpperCase()}${unroll.slice(1)}.`;
-  return `If this adds up a total (a sum, a product, a minimum), unroll the loop ${copies} times, give each copy its own total, and combine the totals after the loop (rounding can change). If not, use fewer or faster instructions in this chain.`;
+  return `If this adds up a total (a sum, a product, a minimum), unroll the loop at least ${copies} times, give each copy its own total, and combine the totals after the loop (rounding can change). If not, use fewer or faster instructions in this chain.`;
 }
 
 // what the code still needs without its limits, also on a CPU with fewer slots than the model
 function nextOf(a, model) {
   const next = nextBound(a);
   const cycles = a.measuredWidth && !a.limits.some((l) => l.kind === 'dispatch') ? measuredDispatch(a, model) : 0;
-  return cycles > next.cycles ? { kind: 'dispatch', cycles } : next;
+  return cycles > next.cycles ? { kind: 'dispatch', cycles, name: `dispatch at the measured width of ${a.measuredWidth}` } : next;
 }
 // another chain or unit set takes as long as the one that limits the code
 const equal = (a, next) => next.second && next.cycles >= a.cycles - 1e-6;
@@ -145,7 +146,7 @@ const equal = (a, next) => next.second && next.cycles >= a.cycles - 1e-6;
 function plainWords(a, model) {
   if (!a.complete || inModelOnly(a)) return [];
   const bounds = a.mostly ? [a.mostly] : a.limits;
-  if (!bounds.length) return a.settled ? [el('p', { className: 'why-text', textContent: 'No single limit explains these cycles: two or more limits add up.' })] : [];
+  if (!bounds.length) return a.settled ? [el('p', { className: 'why-text', textContent: 'No single limit explains these cycles. The candidates are in the details.' })] : [];
   // of two equal limits, the one that is harder to remove
   const next = nextOf(a, model);
   const tie = !equal(a, next) ? '' : next.kind === 'latency' ? ' Another dependency chain takes as long.' : ' Other execution units are as busy.';
@@ -194,11 +195,11 @@ export function renderHeadline(a, model) {
     const next = nextOf(a, model);
     p.append(a.measuredCpu ? 'This limit is not real: the hardware breaks' : 'This limit is very likely not real: the CPUs with a measured value break',
       ` the chain at ${named(model, to)}, because the result is the same for each value of ${register}.`);
-    if (next.cycles) p.append(` The next bound is ${num(next.cycles)} cycles (${nameOf(next)}).`);
+    if (next.cycles) p.append(` The next bound is ${num(next.cycles)} cycles (${next.name ?? nameOf(next)}).`);
     p.append(' The cycles and the free capacity on this page are too high.');
   } else if (a.limits.length) {
     const next = nextOf(a, model);
-    const what = next.second ? { latency: 'another dependency chain', ports: 'other execution units' }[next.kind] : nameOf(next);
+    const what = next.second ? { latency: 'another dependency chain', ports: 'other execution units' }[next.kind] : next.name ?? nameOf(next);
     const gain = num(a.cycles / next.cycles);
     if (!next.cycles) p.append(`The model has no other bound for this ${codeWord(a)}.`);
     else if (!equal(a, next)) p.append(`Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`);
