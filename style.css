@@ -236,7 +236,8 @@ input[type="range"] { accent-color: var(--accent); }
 .asm-col > label { font-size: 0.8rem; color: var(--text-secondary); }
 #asm-caption { font-size: 0.8rem; color: var(--text-secondary); }
 #asm-caption.is-note { padding: 0.3rem 0.6rem; border-left: 3px solid var(--accent); background: var(--accent-soft); color: var(--text); }
-#out.is-old > * { opacity: 0.45; }
+#out.is-old svg { filter: grayscale(1); }
+#out.is-old .cycles strong { text-decoration: line-through; }
 .asm-wrap {
   display: flex;
   align-items: stretch;

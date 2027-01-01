@@ -544,10 +544,10 @@ const tasks = {
     await expect(mark).toBeHidden();
     await page.locator('#asm').fill(fourAccumulators);
     await expect(mark).toBeVisible();
-    await expect(page.locator('#answer')).toHaveCSS('opacity', '0.45');
+    await expect(page.locator('#headline .cycles strong').first()).toHaveCSS('text-decoration-line', 'line-through');
     await page.locator('#asm').fill(oneAccumulator);
     await expect(mark).toBeHidden();
-    await expect(page.locator('#answer')).toHaveCSS('opacity', '1');
+    await expect(page.locator('#headline .cycles strong').first()).toHaveCSS('text-decoration-line', 'none');
   },
 
   async 'in one column a long code leaves room, and Run brings the answer into the window'(page) {
