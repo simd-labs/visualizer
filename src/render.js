@@ -7,7 +7,7 @@ import { analyze, limitRows } from './analysis.js';
 import { codeChoices, markLoop } from './code.js';
 import { FLOW, KIND, SIZES, CH, markW, kindOf, planFlow, fitFlow } from './flow-plan.js';
 import { initLayout } from './layout.js';
-import { el, modelCheck, renderHeadline, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
+import { el, WRONG, modelCheck, renderHeadline, latencyLine, renderBounds, renderCandidates, renderFree, renderInstructions, renderScope, renderCompare, per, codeWord } from './answer.js';
 
 const file = document.getElementById('file');
 const err = document.getElementById('error');
@@ -250,7 +250,7 @@ let kept = null;
 function renderAnswer(model, json) {
   const a = model.analysis;
   document.getElementById('headline').replaceChildren(...renderHeadline(a, model));
-  document.getElementById('evidence').replaceChildren(renderBounds(a, model), renderFree(a, model), ...(a.complete && !a.limits.length ? [renderCandidates(a, model)] : []));
+  document.getElementById('evidence').replaceChildren(renderBounds(a, model), renderFree(a, model), ...(a.complete && !a.limits.length ? [renderCandidates(a, model)] : []), ...(a.path ? [latencyLine(a, model)] : []));
   document.getElementById('instructions').replaceChildren(renderInstructions(a, model));
   const cpuName = json.TargetInfo.CPUName;
   const triple = json.SimulationParameters?.['-mtriple'];
@@ -1802,7 +1802,14 @@ function renderSimdref(model, json) {
   const fill = (cells) => renderSimdrefCol(model, timelineCellH, cells);
   fill(new Array(model.instructions.length).fill('…'));
   renderValidation(undefined);
-  check.textContent = 'Checking the instruction values against simdref.';
+  // only a warning is a part of the short answer
+  const say = (text) => {
+    check.textContent = text;
+    const fold = document.getElementById('evidence-fold');
+    if (text.startsWith(WRONG)) fold.before(check);
+    else fold.append(check);
+  };
+  say('Checking the instruction values against simdref.');
   (async () => {
     const rt = await loadRuntime();
     if (gen !== simdrefGen) return;
@@ -1816,13 +1823,13 @@ function renderSimdref(model, json) {
     const ann = buildAnnotations(model, json, keys, records, coreKey);
     fill(ann.cells);
     renderValidation(ann);
-    check.textContent = modelCheck(ann, model);
+    say(modelCheck(ann, model));
     document.getElementById('instructions').replaceChildren(renderInstructions(model.analysis, model, ann));
   })().catch(() => {
     if (gen !== simdrefGen) return;
     fill(new Array(model.instructions.length).fill('unknown'));
     renderValidation(null);
-    check.textContent = 'The check of the instruction values is not possible: simdref data unavailable.';
+    say('The check of the instruction values is not possible: simdref data unavailable.');
   });
 }
 

@@ -66,7 +66,7 @@ test('a change of the select runs again: two figures and the words of a block an
   const errors = await open(page);
   await run(page, block);
   expect(await figures(page)).toEqual(['0.50 cycles per run in the model', '11 cycles latency of one run alone']);
-  await expect(page.locator('#headline .path')).toHaveText('Latency: the longest path takes 11 cycles, vfmadd231ps (line 1) 11 cycles. Dispatch and units add no cycles.');
+  await expect(page.locator('#evidence .path')).toHaveText('Latency: the longest path takes 11 cycles, vfmadd231ps (line 1) 11 cycles. Dispatch and units add no cycles.');
   await expect(page.locator('#headline .serial')).toHaveText('If each run needs the result of the run before it, as in a loop: at least 4.00 cycles per run, through vfmadd231ps (line 1).');
   await expect(page.locator('.bounds caption')).toHaveText('The block needs at least this many cycles per run');
   await expect(page.locator('#run-stats')).toContainText('c/run');

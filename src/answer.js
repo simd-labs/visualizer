@@ -3,6 +3,7 @@
 // All cycles come from src/analysis.js, so all of them are values of the model.
 import { roomFor, limitRows, nextBound, dispatchBound, portBound, latencyBound } from './analysis.js';
 import { mnemonicOf } from './model.js';
+import { kindOf } from './flow-plan.js';
 
 export function el(tag, props = {}, ...children) {
   const e = Object.assign(document.createElement(tag), props);
@@ -29,6 +30,15 @@ const tag = () => el('span', { className: 'tag', textContent: 'limit' });
 const place = (model, k) => (model.lines?.[k] == null ? `instruction ${k + 1}` : `line ${model.lines[k]}`);
 const named = (model, k) => `${mnemonicOf(model.instructions[k])} (${place(model, k)})`;
 const nameOf = (bound) => NAMES[bound.kind].toLowerCase();
+// "vpermilps (lines 18, 19 and 20)", or a number when the names are too many to read
+function who(model, ks) {
+  const rows = [...new Set(ks)].sort((x, y) => x - y);
+  const byName = Map.groupBy(rows, (k) => mnemonicOf(model.instructions[k]));
+  if (byName.size > 3 || rows.length > 12) return `${rows.length} instructions`;
+  return list([...byName].map(([name, [first, ...more]]) => (more.length && model.lines?.[first] != null
+    ? `${name} (lines ${list([first, ...more].map((k) => model.lines[k]))})`
+    : list([first, ...more].map((k) => named(model, k))))));
+}
 const units = (model, us, last) => list([...new Set(us.map((u) => model.units[u].name))], last);
 
 // LLVM has one register for all flags. inc and dec keep the carry on the CPU, so
@@ -77,6 +87,63 @@ const STALLS = {
   USH: 'a unit without a buffer was busy',
 };
 
+// Why the code takes its cycles, in one or two sentences with the lines.
+function whyText(bound, a, model) {
+  const pass = per(a);
+  const time = a.limits.includes(bound) ? 'all the time' : 'most of the time';
+  if (bound.kind === 'dispatch') {
+    const gaps = bound.cycles * a.width > a.uops + 1e-6 ? ' An instruction with more than one micro-op does not always fit in the rest of a cycle.' : '';
+    const real = a.measuredWidth && a.measuredWidth !== a.width ? ` The real CPU takes in ${a.measuredWidth} (measured).` : '';
+    return `The CPU ${real && 'in the model '}takes in at most ${a.width} micro-ops in each cycle, and one ${pass} has ${count(a.uops)}.${gaps}${real}`;
+  }
+  if (bound.kind === 'ports') {
+    const one = bound.units.length === 1;
+    const rows = bound.uses.map((u) => u.instruction);
+    return `${units(model, bound.units)} ${one ? 'is' : 'are'} busy ${time}: in each ${pass}, ${who(model, rows)} ${new Set(rows).size === 1 ? 'keeps' : 'keep'} ${one ? 'it' : 'each of them'} busy for ${num(bound.cycles)} cycles.`;
+  }
+  const steps = stepsOf(bound.chain);
+  const distance = bound.chain.reduce((s, e) => s + e.distance, 0);
+  const before = distance === 1 ? `the ${pass} before` : `${distance} ${pass}s before`;
+  const registers = [...new Set(bound.chain.map((e) => e.register.toLowerCase()))];
+  if (steps.length === 1) return `${named(model, steps[0].from)} waits for its own result from ${before}: ${plural(steps[0].cycles, 'cycle')}, through ${registers[0]}.`;
+  return `Each ${pass} waits for a result from ${before}: ${short(steps.map((e) => `${named(model, e.from)} ${plural(e.cycles, 'cycle')}`)).join(', then ')}.`;
+}
+
+// What the user can change. Only the user knows what the code is for, so each text says when it holds.
+function helpText(bound, a, model) {
+  const unroll = 'unroll the loop, so that its counter and its jump run one time for more elements';
+  if (bound.kind === 'dispatch') return `Use fewer instructions for the same work: use wider vectors${a.block ? '' : `, or ${unroll}`}.`;
+  if (bound.kind === 'ports') {
+    const names = bound.uses.map((u) => mnemonicOf(model.instructions[u.instruction]));
+    const some = (...parts) => names.some((name) => parts.some((part) => name.includes(part)));
+    if (some('div', 'sqrt')) return 'Divide less often. If the divisor stays the same, calculate 1 / divisor one time before the loop, and multiply by it (rounding can change).';
+    // the AMD vector units for loads and stores have no kind of their own: the moves from and to memory show them
+    const memory = bound.units.every((u) => kindOf(model.units[u]) === 'mem')
+      || (some('mov') && bound.uses.every((u) => a.info[u.instruction].mayLoad || a.info[u.instruction].mayStore));
+    if (memory) return 'Use fewer loads and stores: keep a value in a register when the code uses it again, or move more bytes with each one (wider vectors).';
+    if (some('perm', 'shuf', 'unpck')) return 'Use fewer shuffles: a blend runs on more units, and a load that also copies elements (vbroadcastss, vmovsldup, vmovshdup) does not need a shuffle unit.';
+    return 'Use fewer of these instructions, or others that can also run on a free unit.';
+  }
+  if (bound.chain.some((e) => e.register === 'memory')) return 'Keep the value in a register from one iteration to the next, so that it does not go through memory.';
+  // with this many independent results the next bound takes as long as the chain; a taken jump needs a cycle
+  const copies = Math.ceil(bound.cycles / Math.max(1, ...a.bounds.filter((b) => b.kind === 'ports' || b.kind === 'dispatch').map((b) => b.cycles)) - 1e-9);
+  if (copies < 2) return `${unroll[0].toUpperCase()}${unroll.slice(1)}.`;
+  return `If this adds up a total (a sum, a product, a minimum), unroll the loop ${copies} times, give each copy its own total, and combine the totals after the loop (rounding can change). If not, use fewer or faster instructions in this chain.`;
+}
+
+// the answer in words: why, and what can help
+function plainWords(a, model) {
+  if (!a.complete || inModelOnly(a)) return [];
+  const bounds = a.mostly ? [a.mostly] : a.limits;
+  if (!bounds.length) return a.settled ? [el('p', { className: 'why-text', textContent: 'No single limit explains these cycles: two or more limits add up.' })] : [];
+  // of two equal limits, the one that is harder to remove
+  const first = ['dispatch', 'ports', 'latency'].map((kind) => bounds.find((b) => b.kind === kind)).find(Boolean);
+  return [
+    el('p', { className: 'why-text' }, bounds.map((b) => whyText(b, a, model)).join(' ')),
+    el('p', { className: 'help-text' }, el('b', { textContent: 'What can help: ' }), `${bounds.length > 1 ? 'these limits must go together, one alone gives nothing. ' : ''}${helpText(first, a, model)}`),
+  ];
+}
+
 const limitText = (a) => (!a.complete ? 'unknown' : a.mostly ? `mostly ${nameOf(a.mostly)}` : list(a.limits.map(nameOf)) || 'not determined');
 // the file of a stock llvm-mca has few iterations: 10 in its timeline, or less
 const warmUp = (a) => (!a.steady ? 'with the warm-up' : a.complete ? '' : 'the warm-up can be a part of it');
@@ -85,7 +152,7 @@ const inModelOnly = (a) => (a.limits[0] ?? a.mostly)?.kind === 'idiom';
 // a long path shows its first two and its last two steps
 const short = (steps) => (steps.length > 5 ? [...steps.slice(0, 2), `${steps.length - 4} more instructions`, ...steps.slice(-2)] : steps);
 
-function latencyLine(a, model) {
+export function latencyLine(a, model) {
   const steps = a.path.steps.map((s) => `${named(model, s.instruction)} ${plural(s.cycles, 'cycle')}`);
   const more = a.latency - a.path.cycles;
   return el('p', { className: 'path' }, `Latency: the longest path takes ${plural(a.path.cycles, 'cycle')}, ${short(steps).join(', then ')}.`
@@ -99,7 +166,7 @@ function serialLine(a, model) {
   return el('p', { className: 'serial' }, `If each run needs the result of the run before it, as in a loop: at least ${num(cycles)} cycles per run, through ${names.join(', then ')}.`);
 }
 
-const figure = (value, words) => el('p', { className: 'cycles' }, el('strong', { textContent: value }), words);
+const figure = (value, words, className = '') => el('p', { className: `cycles ${className}` }, el('strong', { textContent: value }), words);
 
 export function renderHeadline(a, model) {
   const many = a.limits.length > 1;
@@ -122,13 +189,15 @@ export function renderHeadline(a, model) {
     const what = next.second ? { latency: 'another dependency chain', ports: 'other execution units' }[next.kind] : nameOf(next);
     const gain = num(a.cycles / next.cycles);
     p.append(next.cycles
-      ? `Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`
+      ? next.second && next.cycles >= a.cycles - 1e-6
+        ? `${next.kind === 'latency' ? 'Another dependency chain takes as long' : 'Other execution units are as busy'}: a change of one alone does not make the ${codeWord(a)} faster.`
+        : `Without ${many ? 'these limits' : 'it'} the ${codeWord(a)} still needs ${num(next.cycles)} cycles (${what}): ${gain > 1 ? `at most ${gain} times` : 'not'} faster.`
       : `The model has no other bound for this ${codeWord(a)}.`);
   }
   const figures = el('div', { className: 'figures' },
     figure(num(a.cycles), ` cycles per ${per(a)} in the model${warmUp(a) && `, ${warmUp(a)}`}`),
-    figure(a.latency ?? 'unknown', `${a.latency === null ? '' : a.latency === 1 ? ' cycle' : ' cycles'} latency of ${a.alone ? `one ${per(a)} alone` : `the first ${per(a)}`}`));
-  return [figures, p, ...(a.path ? [latencyLine(a, model)] : []), ...(a.serial ? [serialLine(a, model)] : [])];
+    figure(a.latency ?? 'unknown', `${a.latency === null ? '' : a.latency === 1 ? ' cycle' : ' cycles'} latency of ${a.alone ? `one ${per(a)} alone` : `the first ${per(a)}`}`, a.block ? '' : 'is-second'));
+  return [figures, ...plainWords(a, model), p, ...(a.serial ? [serialLine(a, model)] : [])];
 }
 
 const bar = (share) => {
@@ -286,6 +355,7 @@ function grouped(entries, model) {
 // values of simdref into the dependencies, the unit sets and the dispatch width,
 // compute the bounds again, and name the values that change the slowest one. No
 // other difference changes the answer.
+export const WRONG = 'The model can be wrong here.';
 export function modelCheck(ann, model) {
   const a = model.analysis;
   const of = (kind) => a.bounds.find((b) => b.kind === kind);
@@ -349,7 +419,7 @@ export function modelCheck(ann, model) {
     ...onUnits.filter((u) => u.differs && causes(u.measured, u.mca)).map((u) => [`${name(u.instruction)} cycles per instruction ${count(u.mca)}, measured ${u.measured}`, u.instruction]),
     ...onChain.filter((e) => e.measured !== null && e.measured !== e.mca && causes(e.measured, e.mca)).map((e) => [`${name(e.k)} latency in the chain ${e.mca}, measured ${e.measured}`, e.k]),
   ], model));
-  return `Check these values of the model first, simdref has other measured values: ${off.join('; ')}. With the measured values the ${codeWord(a)} needs at least ${num(after)} cycles.${missing && ` ${missing}`}`;
+  return `${WRONG} simdref, a table of measured instructions, has other values: ${off.join('; ')}. With the measured values the ${codeWord(a)} needs at least ${num(after)} cycles.${missing && ` ${missing}`}`;
 }
 
 // a command with a button that copies it

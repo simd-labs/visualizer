@@ -56,10 +56,14 @@ async function run(page, asm, cpu = 'znver4') {
   await page.locator('#run').click();
   await ran(page);
 }
-// brings the pane of an element to the front
+// brings the pane of an element to the front, and opens the details of the answer when the element is there
 async function front(page, sel) {
-  const id = await page.locator(sel).first().evaluate((e) => e.closest('[data-pane]').id);
+  const at = page.locator(sel).first();
+  const id = await at.evaluate((e) => e.closest('[data-pane]').id);
   await page.locator(`#tab-${id}`).click();
+  if (await at.evaluate((e) => e.parentElement.closest('#evidence-fold:not([open])') === null)) return;
+  await page.locator('#evidence-fold > summary').click();
+  await expect(at).toBeVisible(); // the content comes one frame after the click
 }
 // the player comes with the CPU flow and takes some height, so the charts are drawn again
 async function flowInFront(page) {
@@ -112,7 +116,9 @@ const tasks = {
       ['Dispatch', '0.83', '', '5 micro-ops, 6 slots each cycle.'],
       ['This loop', '4.00', '', expect.stringContaining('after the warm-up')],
     ]);
-    // one click and no scroll
+    // the cause and the repair in words, and the tables only after a click
+    expect(head).toContain('vfmadd231ps (line 4) waits for its own result from the iteration before: 4 cycles, through ymm0. What can help: If this adds up a total (a sum, a product, a minimum), unroll the loop 4 times,'.replace('. What', '.  What'));
+    // no scroll
     for (const sel of ['#headline', '.bounds']) expect(await onScreen(page, sel), `${sel} on the first screen`).toBe(true);
     expect(await page.evaluate(() => scrollY)).toBe(0);
   },
@@ -140,6 +146,30 @@ const tasks = {
       expect((end - m.left) / m.cell).toBeCloseTo(m.issued[i + 1], 6);
       expect(down, 'the step ends in a lower row').toBeGreaterThan(y);
     });
+  },
+
+  async 'the answer says in words why, and what can help'(page) {
+    const words = async (asm, cpu) => {
+      await run(page, asm, cpu);
+      return page.locator('#headline :is(.why-text, .help-text)').allInnerTexts();
+    };
+    expect(await words(shuffles, 'skylake')).toEqual([
+      'Port 5 is busy all the time: in each iteration, vpermps (lines 2, 3, 4, 5 and 6) keep it busy for 5.00 cycles.',
+      expect.stringMatching(/^What can help: Use fewer shuffles/)]);
+    expect(await words('loop:\n  vdivps %ymm1, %ymm0, %ymm2\n  decq %rcx\n  jne loop', 'skylake')).toEqual([
+      expect.stringContaining('vdivps (line 2) keeps it busy for 5.00 cycles.'),
+      expect.stringMatching(/^What can help: Divide less often/)]);
+    // znver4 loads with two of its vector units
+    expect(await words(`loop:\n${[0, 1, 2, 3, 4, 5].map((i) => `  vmovups ${32 * i}(%rsi), %ymm${i}`).join('\n')}\n  decq %rcx\n  jne loop`)).toEqual([
+      'FP4 and FP5 are busy all the time: in each iteration, vmovups (lines 2, 3, 4, 5, 6 and 7) keep each of them busy for 3.00 cycles.',
+      expect.stringMatching(/^What can help: Use fewer loads and stores/)]);
+    expect(await words(`loop:\n${'  nop\n'.repeat(22)}  decq %rcx\n  jne loop`, 'skylake')).toEqual([
+      'The CPU in the model takes in at most 6 micro-ops in each cycle, and one iteration has 24. The real CPU takes in 4 (measured).',
+      expect.stringMatching(/^What can help: Use fewer instructions for the same work/)]);
+    // two limits: the units, which are harder to change than the chain, give the advice
+    const both = await words(fourAccumulators);
+    expect(both[0]).toMatch(/^FP4 and FP5 are busy all the time: .* waits for its own result from the iteration before: 4 cycles, through ymm\d\.$/);
+    expect(both[1]).toMatch(/^What can help: these limits must go together, one alone gives nothing\. Use fewer loads and stores/);
   },
 
   async 'T3 the unused capacity, and the work that is free'(page) {
@@ -360,7 +390,7 @@ const tasks = {
     await run(page, oneAccumulator, 'alderlake');
     const check = page.locator('#model-check');
     await expect(check).not.toHaveText('Checking the instruction values against simdref.', { timeout: 60000 });
-    expect(await check.innerText()).toBe('Check these values of the model first, simdref has other measured values: vfmadd231ps latency in the chain 6, measured 4 (line 4). With the measured values the loop needs at least 4.00 cycles.');
+    expect(await check.innerText()).toBe('The model can be wrong here. simdref, a table of measured instructions, has other values: vfmadd231ps latency in the chain 6, measured 4 (line 4). With the measured values the loop needs at least 4.00 cycles.');
   },
 
   async 'a step moves each token from its place in the last cycle'(page) {
@@ -1180,6 +1210,7 @@ Object.assign(tasks, {
 const defects = {
   'T1 what limits the loop, by how much, and why': ['answer.js', 'a.cycles / next.cycles', 'next.cycles / a.cycles'],
   'T2 the chain: in the editor, in the table and in the timeline': ['render.js', 'e.distance * n + e.to', 'e.to'],
+  'the answer says in words why, and what can help': ['answer.js', "some('mov') &&", 'false &&'],
   'T3 the unused capacity, and the work that is free': ['answer.js', 'count(Math.max(0, of - used))', 'count(used)'],
   'T4 1 or 4 accumulators: which is faster for each element, and why': ['answer.js', '(v) => v.analysis.cycles / v.elements', '(v) => v.analysis.cycles'],
   'T5 a branch or no branch: the rate of mispredicted branches that decides': ['answer.js', '(100 * lead) / penalty', '(100 * penalty) / lead'],
@@ -1200,7 +1231,7 @@ const defects = {
   'inner branches: a lead that they cannot use up, and the last branch closes the loop': ['answer.js', 'if (lead >= inner * penalty)', 'if (false)'],
   'a chain through memory needs the option, and the page offers it': ['render.js', "alias.checked ? ['-noalias=false']", "alias.checked ? ['-noalias=true']"],
   'a chain that an idiom breaks is no limit of the hardware': ['answer.js', 'if (inModelOnly(a)) {', 'if (false) {'],
-  'the check against simdref names a wrong latency in the chain': ['render.js', 'check.textContent = modelCheck(ann, model);', "check.textContent = '';"],
+  'the check against simdref names a wrong latency in the chain': ['render.js', 'say(modelCheck(ann, model));', "say('');"],
   'a step moves each token from its place in the last cycle': ['render.js', 'before.get(t.row) ?? { x, y, g: null }', '{ x, y, g: null }'],
   'the slider and a system with reduced motion draw a cycle without motion': ['render.js', 'if (stillPage.matches) motion = null;', ''],
   'a token shows the part of its latency that is over': ['model.js', 'cycle - r.issued + 1, r.executed', 'cycle - r.issued, r.executed'],

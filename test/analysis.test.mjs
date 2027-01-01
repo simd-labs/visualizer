@@ -50,7 +50,7 @@ function checkLine(m, asm, cpu, rows, { kind = 'measured', args, iterations } = 
 }
 const same = (n) => `With the measured values of simdref this limit changes by less than 10% (${n} compared).`;
 const NOTHING = 'simdref has no measured value to compare with this limit.';
-const other = (values, cycles) => `Check these values of the model first, simdref has other measured values: ${values}. With the measured values the loop needs at least ${cycles} cycles.`;
+const other = (values, cycles) => `The model can be wrong here. simdref, a table of measured instructions, has other values: ${values}. With the measured values the loop needs at least ${cycles} cycles.`;
 
 // the page's way: the latency from a run of one iteration
 const analyzed = (m, asm, cpu, { args, block = false } = {}) => m.analyze(mca(asm, cpu, args), { block, alone: mca(asm, cpu, args, 1) });

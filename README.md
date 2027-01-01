@@ -41,6 +41,10 @@ localStorage, and without one the page follows the system setting.
 
 ### The answer
 
+Below the two figures, one sentence says why the code takes this time, with the lines, and
+one says what can help. `Details` opens the limits, the free capacity, the latency path and
+the check of the model. A wrong value of the model that changes the answer shows without a click.
+
 - `Cycles per iteration` (or per run) is the throughput: the mean distance between retired
   iterations after the warm-up. The headline names the limit and what the code still needs without it.
 - `Cycles latency` is one iteration (or run) alone, from its first issue to its last result.
@@ -62,7 +66,7 @@ localStorage, and without one the page follows the system setting.
   it shows the candidates.
 - `Free capacity` is the count of dispatch slots and unit cycles that the code does
   not use. The instruction table shows how many more copies of each line fit.
-- `Keep as A, then compare` keeps the result. The next run becomes B. Set the
+- `Compare with a change` keeps the result as A. The next run becomes B. Set the
   elements per iteration to compare loops with different unroll factors.
 - The last section lists what the model leaves out and gives a `perf stat` command.
 

@@ -72,10 +72,13 @@
         <h2 id="h-answer">Throughput and latency</h2>
         <div class="answer-top">
           <div id="headline" role="status"></div>
-          <button id="keep" class="btn" type="button">Keep as A, then compare</button>
+          <button id="keep" class="btn" type="button" title="Keeps this result as A. Change the code or the CPU and press Run: the new result is B.">Compare with a change</button>
         </div>
-        <div id="evidence"></div>
-        <p id="model-check"></p>
+        <details id="evidence-fold">
+          <summary>Details: each limit, the free capacity, the latency, the check of the model</summary>
+          <div id="evidence"></div>
+          <p id="model-check"></p>
+        </details>
         <label id="alias-field" hidden><input type="checkbox" id="alias"> Loads wait for each earlier store (-noalias=false)</label>
       </section>
       <!-- the bar is not in the panel, so it stays on screen with the timeline -->
